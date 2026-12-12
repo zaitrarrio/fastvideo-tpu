@@ -1,0 +1,233 @@
+"""Device, dtype, compile and sharding for TorchTPU.
+
+TorchTPU (google-pytorch/torch_tpu) registers the `tpu` device through
+PyTorch's PrivateUse1 hook when `torch_tpu` is imported: models move with
+`.to("tpu")`, graphs compile with `torch.compile(backend="tpu")` (Dynamo ->
+StableHLO -> XLA), collectives go through the `tpu_dist` process group.
+
+Everything here also runs on the CPU (the tests' tiny models), so no module
+imports `torch_tpu` at top level. `FVTPU_DEVICE=cpu|tpu` overrides the probe.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import logging
+import os
+import time
+from dataclasses import dataclass
+
+import torch
+
+log = logging.getLogger("fvtpu")
+
+
+@functools.cache
+def tpu_available() -> bool:
+    """True when torch_tpu imports and sees at least one TPU chip."""
+    if os.environ.get("FVTPU_DEVICE") == "cpu":
+        return False
+    try:
+        import torch_tpu  # noqa: F401  (registers torch.tpu and the "tpu" device)
+    except Exception as e:  # noqa: BLE001 - no wheel, no libtpu, no chip
+        log.debug("torch_tpu unavailable: %s", e)
+        return False
+    try:
+        return bool(torch.tpu.is_available()) and torch.tpu.device_count() > 0  # type: ignore[attr-defined]
+    except Exception as e:  # noqa: BLE001
+        log.debug("torch.tpu probe failed: %s", e)
+        return False
+
+
+def device() -> torch.device:
+    want = os.environ.get("FVTPU_DEVICE")
+    if want == "tpu" or (want is None and tpu_available()):
+        if not tpu_available():
+            raise RuntimeError("FVTPU_DEVICE=tpu but torch_tpu sees no TPU (pip install torch_tpu on a TPU VM)")
+        return torch.device("tpu", local_rank())
+    return torch.device("cpu")
+
+
+def is_tpu(dev: torch.device | str) -> bool:
+    return torch.device(dev).type == "tpu"
+
+
+def default_dtype(dev: torch.device) -> torch.dtype:
+    """bf16 on TPU (the MXU's native input); f32 on the CPU, where tests compare
+    against references."""
+    name = os.environ.get("FVTPU_DTYPE")
+    if name:
+        return {"bf16": torch.bfloat16, "bfloat16": torch.bfloat16, "f32": torch.float32, "float32": torch.float32}[name]
+    return torch.bfloat16 if is_tpu(dev) else torch.float32
+
+
+def sync(dev: torch.device) -> None:
+    """Materialization point: TorchTPU defers eager ops until a host read."""
+    if is_tpu(dev):
+        torch.tpu.synchronize()  # type: ignore[attr-defined]
+
+
+def compile_module(module: torch.nn.Module, dev: torch.device, *, enabled: bool | None = None) -> torch.nn.Module:
+    """`torch.compile(backend="tpu")` on TPU. Shapes are static per job (the
+    catalog's sizes and frame grids are fixed lists), so each (size, frames)
+    pair compiles once and is served from the cache afterwards.
+
+    `FVTPU_COMPILE=0` keeps eager mode (TorchTPU's DeferAndFuse), useful when a
+    graph break hunt is in progress."""
+    if enabled is None:
+        enabled = os.environ.get("FVTPU_COMPILE", "1" if is_tpu(dev) else "0") == "1"
+    if not enabled:
+        return module
+    backend = "tpu" if is_tpu(dev) else "eager"
+    module.forward = torch.compile(module.forward, backend=backend, dynamic=False)  # type: ignore[method-assign]
+    return module
+
+
+# --------------------------------------------------------------------------
+# Multi-chip: one process per chip (torchrun), the `tpu_dist` process group.
+
+
+def world_size() -> int:
+    return int(os.environ.get("WORLD_SIZE", "1"))
+
+
+def rank() -> int:
+    return int(os.environ.get("RANK", "0"))
+
+
+def local_rank() -> int:
+    return int(os.environ.get("LOCAL_RANK", "0"))
+
+
+def is_main() -> bool:
+    return rank() == 0
+
+
+@functools.cache
+def init_distributed() -> bool:
+    """Join the process group when started under torchrun with WORLD_SIZE > 1."""
+    if world_size() <= 1:
+        return False
+    import torch.distributed as dist
+
+    backend = "tpu_dist" if tpu_available() else "gloo"
+    dist.init_process_group(backend=backend)
+    log.info("rank %d/%d joined %s", rank(), world_size(), backend)
+    return True
+
+
+@dataclass(frozen=True)
+class Parallel:
+    """How a model's weights and activations are split over the chips.
+
+    - `none`: everything on one chip (v5p 95 GB, v7 Ironwood 192 GB hold any
+      model in the catalog in bf16).
+    - `fsdp`: FSDP2 (`fully_shard`) per transformer block over all ranks; the
+      weights of a 22-70 GB DiT spread over a v6e-8's 8 × 32 GB.
+    - `cp`: diffusers' context parallelism (Ulysses) on top of `fsdp` for
+      models that declare it: the video sequence is split over the ranks.
+    """
+
+    mode: str = "none"
+
+    @staticmethod
+    def from_env() -> "Parallel":
+        mode = os.environ.get("FVTPU_PARALLEL", "fsdp" if world_size() > 1 else "none")
+        if mode not in {"none", "fsdp", "cp"}:
+            raise ValueError(f"FVTPU_PARALLEL={mode}: expected none, fsdp or cp")
+        return Parallel(mode)
+
+
+def shard_blocks(model: torch.nn.Module, block_attr_names: tuple[str, ...] = ("blocks", "transformer_blocks")) -> torch.nn.Module:
+    """FSDP2 over every block list the model has, then the root. A no-op on one rank."""
+    if not init_distributed():
+        return model
+    from torch.distributed.device_mesh import init_device_mesh
+    from torch.distributed.fsdp import fully_shard
+
+    mesh = init_device_mesh(device().type, (world_size(),))
+    for name in block_attr_names:
+        blocks = getattr(model, name, None)
+        if isinstance(blocks, torch.nn.ModuleList):
+            for block in blocks:
+                fully_shard(block, mesh=mesh, reshard_after_forward=True)
+    fully_shard(model, mesh=mesh, reshard_after_forward=True)
+    return model
+
+
+def enable_context_parallel(model: torch.nn.Module) -> bool:
+    """diffusers' Ulysses context parallelism, when the model supports it."""
+    if not init_distributed() or not hasattr(model, "enable_parallelism"):
+        return False
+    from diffusers import ContextParallelConfig
+
+    model.enable_parallelism(config=ContextParallelConfig(ulysses_degree=world_size()))
+    return True
+
+
+def place(model: torch.nn.Module, dev: torch.device, parallel: Parallel | None = None) -> torch.nn.Module:
+    """Move (and shard) a model loaded with `torch_dtype=`: no dtype cast here,
+    so the modules diffusers keeps in f32 (`_keep_in_fp32_modules`: RoPE, time
+    embedder, AdaLN tables, norms) stay in f32."""
+    parallel = parallel or Parallel.from_env()
+    if parallel.mode == "none":
+        return model.to(dev)
+    model = model.to(dev)
+    if parallel.mode == "cp":
+        enable_context_parallel(model)
+    return shard_blocks(model)
+
+
+# --------------------------------------------------------------------------
+
+
+class Timer:
+    """Wall-clock spans that include the device: `sync` before reading."""
+
+    def __init__(self, dev: torch.device):
+        self.dev = dev
+        self.spans: dict[str, float] = {}
+        self.steps: list[float] = []
+
+    @contextlib.contextmanager
+    def span(self, name: str):
+        sync(self.dev)
+        t0 = time.perf_counter()
+        try:
+            yield
+        finally:
+            sync(self.dev)
+            self.spans[name] = self.spans.get(name, 0.0) + time.perf_counter() - t0
+
+    def step(self, seconds: float) -> None:
+        self.steps.append(round(seconds, 3))
+
+
+def generator(seed: int) -> torch.Generator:
+    """Noise is drawn on the CPU so a seed means the same clip on every device."""
+    return torch.Generator("cpu").manual_seed(int(seed))
+
+
+def describe() -> dict:
+    dev = device()
+    info = {"device": str(dev), "torch": torch.__version__, "world_size": world_size()}
+    if is_tpu(dev):
+        try:
+            import torch_tpu  # noqa: F401
+
+            info["torch_tpu"] = getattr(torch_tpu, "__version__", None) or _dist_version("torch_tpu")
+            info["chips"] = torch.tpu.device_count()  # type: ignore[attr-defined]
+            info["tpu"] = torch.tpu.get_device_name()  # type: ignore[attr-defined]
+        except Exception as e:  # noqa: BLE001
+            info["tpu_error"] = str(e)
+    return info
+
+
+def _dist_version(name: str) -> str | None:
+    try:
+        from importlib.metadata import version
+
+        return version(name)
+    except Exception:  # noqa: BLE001
+        return None

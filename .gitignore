@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+/out/
+/weights/
+.pytest_cache/
+tpu-vm.json

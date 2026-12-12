@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fastvideo-tpu"
+version = "0.1.0"
+description = "Fast Video Studio TPU: FastVideo Studio's models in PyTorch on Google TPUs through TorchTPU"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "torch==2.15.0",
+  "diffusers==0.43.0",
+  "transformers>=5.0",
+  "accelerate",
+  "safetensors",
+  "huggingface_hub",
+  "sentencepiece",
+  "numpy",
+  "pillow",
+]
+
+[project.optional-dependencies]
+# On a TPU VM: pip install -e .[tpu] --extra-index-url https://download.pytorch.org/whl/cpu
+tpu = ["torch_tpu==0.3.0"]
+test = ["pytest"]
+
+[project.scripts]
+fvtpu = "fvtpu.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["fvtpu*"]
+
+[tool.setuptools.package-data]
+fvtpu = ["../catalog/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
