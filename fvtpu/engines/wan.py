@@ -12,7 +12,8 @@ Recipe (`tpu` in the catalog):
     sources: {"base": {repo, allow}, "transformer"?: {...}, "lora_*"?: {...}}
     transformer_subfolder?: str        subfolder of `sources.transformer`
     loras?: [{"source": key, "file": name, "scale": float}]   fused at load
-    sampler: {"type": "dmd", "timesteps": [...], "shift": s}
+    sampler: {"type": "dmd", "timesteps": [...], "rule": "table8" | "warp", "shift": s}
+           | {"type": "euler_distill", "timesteps": [...], "shift": s}   (LongLive-Plug)
            | {"type": "scheduler", "steps": n, "shift": s, "guidance": g}
     ti2v: bool                          Wan 2.2 TI2V (first frame as clean latent)
     decoder: "vae" | "taew2_1" | "taew2_2"    default for knob tpu.decoder
@@ -30,7 +31,7 @@ from .. import attention, runtime, weights
 from ..catalog import Job, JobError
 from ..media import Clip, load_image, to_uint8_frames
 from .base import Engine, Progress, Result, register
-from .flow import DmdLadder, dmd_sample, scheduler_sample
+from .flow import DmdLadder, dmd_sample, euler_distill_sample, scheduler_sample
 
 log = logging.getLogger("fvtpu.wan")
 
@@ -191,8 +192,11 @@ class WanEngine(Engine):
         progress.set("denoising", step=0, total_steps=len(sampler.get("timesteps", [])) or sampler.get("steps", 0))
         with timer.span("denoise_s"), torch.no_grad():
             if sampler["type"] == "dmd":
-                ladder = DmdLadder(tuple(sampler["timesteps"]), float(sampler.get("shift", 1.0)))
+                ladder = DmdLadder(tuple(sampler["timesteps"]), sampler.get("rule", "table8"), float(sampler.get("shift", 5.0)))
                 x = dmd_sample(predict_v, x, ladder, gen, on_step, clamp if cond is not None else None)
+            elif sampler["type"] == "euler_distill":
+                ladder = DmdLadder(tuple(sampler["timesteps"]), "warp", float(sampler.get("shift", 5.0)))
+                x = euler_distill_sample(predict_v, x, ladder, on_step)
             else:
                 sched = p.scheduler
                 if "shift" in sampler and hasattr(sched, "register_to_config"):

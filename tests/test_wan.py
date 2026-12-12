@@ -34,12 +34,16 @@ def _png(color, size):
     return {"b64": base64.b64encode(buf.getvalue()).decode()}
 
 
-def test_dmd_ladder_shift():
-    assert DmdLadder((1000, 757, 522)).sigmas == pytest.approx([1.0, 0.757, 0.522])
-    lad = DmdLadder((1000, 750, 500, 250), shift=5.0)
-    assert lad.sigmas[0] == pytest.approx(1.0)
-    assert lad.sigmas[2] == pytest.approx(float(shift_sigma(0.5, 5.0)))
-    assert lad.model_t[1] == pytest.approx(1000 * 5 * 0.75 / (1 + 4 * 0.75))
+def test_dmd_ladders():
+    # FastWan: fed as given, σ from the shift-8 training table (spec: 1.0, 0.756757, 0.521739).
+    lad = DmdLadder((1000, 757, 522))
+    assert lad.model_t == [1000.0, 757.0, 522.0]
+    assert lad.sigmas == pytest.approx([1.0, 0.756757, 0.521739], abs=2e-6)
+    # Self-Forcing / LongLive / Plug: warped onto the shift-5 table, σ = t / 1000.
+    w = DmdLadder((1000, 750, 500, 250), "warp", 5.0)
+    assert w.model_t == pytest.approx([1000.0, 937.5, 833.3333, 625.0], abs=1e-3)
+    assert w.sigmas == pytest.approx([1.0, 0.9375, 0.8333333, 0.625], abs=1e-6)
+    assert float(shift_sigma(0.5, 5.0)) == pytest.approx(5 * 0.5 / 3)
 
 
 def test_wan21_dmd_is_deterministic():
