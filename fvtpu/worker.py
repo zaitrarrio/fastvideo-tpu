@@ -25,8 +25,9 @@ log = logging.getLogger("fvtpu.worker")
 
 
 class Worker:
-    def __init__(self, catalog: Catalog | None = None, out_root: Path | None = None, publish: Callable[[dict[str, Path], str], dict[str, str]] | None = None):
+    def __init__(self, catalog: Catalog | None = None, out_root: Path | None = None, publish: Callable[[dict[str, Path], str], dict[str, str]] | None = None, local_files: bool = False):
         self.catalog = catalog or Catalog.load()
+        self.local_files = local_files  # media by `path`: the CLI only, never the HTTP server
         self.out_root = out_root
         self.engine: Engine | None = None
         self.lock = threading.Lock()
@@ -59,7 +60,7 @@ class Worker:
                 self._engine_for(model.id, Progress(model.engine, model.id, emit))
                 return {"ok": True, "model": model.id, "resident": True}
             if op == "generate":
-                return self.generate(self.catalog.validate(inp), job_id, emit)
+                return self.generate(self.catalog.validate(inp, local_files=self.local_files), job_id, emit)
             raise JobError(f"unknown op {op!r} (generate, info, warm)")
         except JobError as e:
             return e.payload()

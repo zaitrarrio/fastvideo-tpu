@@ -45,3 +45,10 @@ def test_repo_catalog_is_consistent():
     assert len(c.models) >= 39
     for m in c.models.values():
         assert m.tpu["kind"] in ("h3", "ltx", "wan", "causal"), m.id
+
+
+def test_media_by_path_only_for_the_cli(fake_catalog):
+    inp = {"model": "fake-a", "task": "i2v", "prompt": "x", "inputs": {"first_image": {"path": "/etc/passwd"}}}
+    with pytest.raises(JobError, match="only for the local CLI"):
+        fake_catalog.validate(inp)
+    assert fake_catalog.validate(inp, local_files=True).inputs["first_image"] == {"path": "/etc/passwd"}

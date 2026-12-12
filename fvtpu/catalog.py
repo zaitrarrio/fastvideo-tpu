@@ -237,7 +237,9 @@ class Catalog:
             raise JobError(f"unknown model {mid!r}")
         return self.models[mid]
 
-    def validate(self, inp: dict) -> Job:
+    def validate(self, inp: dict, local_files: bool = False) -> Job:
+        """`local_files`: media may name a `path` on this machine (the CLI only; a
+        job from the network never reads the VM's files)."""
         if not isinstance(inp, dict):
             raise JobError("input must be an object")
         op = inp.get("op", "generate")
@@ -282,6 +284,11 @@ class Catalog:
         for k in inputs:
             if k not in spec.inputs:
                 raise JobError(f"{task} takes no inputs.{k}")
+        if not local_files:
+            for k, v in inputs.items():
+                for media in v if isinstance(v, list) else [v]:
+                    if isinstance(media, dict) and "path" in media:
+                        raise JobError(f"inputs.{k}: media by path is only for the local CLI (send url or b64)")
         refs = inputs.get("references")
         if refs is not None and (not isinstance(refs, list) or len(refs) > MAX_REFERENCES):
             raise JobError(f"references must be a list of at most {MAX_REFERENCES}")

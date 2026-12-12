@@ -37,7 +37,7 @@ def _generate(a: argparse.Namespace) -> int:
             opts[k] = v  # select values are plain strings
     if opts:
         inp["options"] = opts
-    w = Worker(out_root=Path(a.out))
+    w = Worker(out_root=Path(a.out), local_files=True)
     out = w.handle(inp, a.name, emit=lambda p: print(json.dumps(p), file=sys.stderr, flush=True))
     print(json.dumps(out, indent=2))
     return 1 if "error" in out else 0

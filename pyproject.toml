@@ -18,6 +18,7 @@ dependencies = [
   "sentencepiece",
   "numpy",
   "pillow",
+  "av",
 ]
 
 [project.optional-dependencies]
