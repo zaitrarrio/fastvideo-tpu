@@ -34,12 +34,16 @@ def _png(color, size):
     return {"b64": base64.b64encode(buf.getvalue()).decode()}
 
 
-def test_dmd_ladder_shift():
-    assert DmdLadder((1000, 757, 522)).sigmas == pytest.approx([1.0, 0.757, 0.522])
-    lad = DmdLadder((1000, 750, 500, 250), shift=5.0)
-    assert lad.sigmas[0] == pytest.approx(1.0)
-    assert lad.sigmas[2] == pytest.approx(float(shift_sigma(0.5, 5.0)))
-    assert lad.model_t[1] == pytest.approx(1000 * 5 * 0.75 / (1 + 4 * 0.75))
+def test_dmd_ladders():
+    # FastWan: fed as given, σ from the shift-8 training table (spec: 1.0, 0.756757, 0.521739).
+    lad = DmdLadder((1000, 757, 522))
+    assert lad.model_t == [1000.0, 757.0, 522.0]
+    assert lad.sigmas == pytest.approx([1.0, 0.756757, 0.521739], abs=2e-6)
+    # Self-Forcing / LongLive / Plug: warped onto the shift-5 table, σ = t / 1000.
+    w = DmdLadder((1000, 750, 500, 250), "warp", 5.0)
+    assert w.model_t == pytest.approx([1000.0, 937.5, 833.3333, 625.0], abs=1e-3)
+    assert w.sigmas == pytest.approx([1.0, 0.9375, 0.8333333, 0.625], abs=1e-6)
+    assert float(shift_sigma(0.5, 5.0)) == pytest.approx(5 * 0.5 / 3)
 
 
 def test_wan21_dmd_is_deterministic():
@@ -78,3 +82,18 @@ def test_wan22_ti2v_keeps_first_frame_latent():
     tokens_per_frame = (64 // 16 // 2) ** 2
     assert torch.all(ts[0, :tokens_per_frame] == 0) and torch.all(ts[0, tokens_per_frame:] > 0)
     assert len(seen) == 4  # 2 steps x (cond + uncond)
+
+
+def test_wan_release_double_shift():
+    from diffusers import UniPCMultistepScheduler
+
+    from fvtpu.engines.flow import wan_release_sigmas
+
+    sig = wan_release_sigmas(50, 5.0)
+    s1 = float(shift_sigma(float(np.float32(0.999)), 5.0))
+    assert sig[0] == pytest.approx(s1) and len(sig) == 50
+    sch = UniPCMultistepScheduler(num_train_timesteps=1000, prediction_type="flow_prediction", use_flow_sigmas=True, flow_shift=5.0)
+    sch.set_timesteps(sigmas=sig)
+    # The scheduler shifts once more: the release's double shift.
+    assert float(sch.sigmas[0]) == pytest.approx(float(shift_sigma(s1, 5.0)), abs=1e-6)
+    assert float(sch.sigmas[-1]) == 0.0

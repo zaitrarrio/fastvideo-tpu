@@ -23,25 +23,55 @@ def shift_sigma(sigma: torch.Tensor | float, shift: float) -> torch.Tensor:
     return shift * sigma / (1.0 + (shift - 1.0) * sigma)
 
 
+def training_table_sigma(t: float, shift: float = 8.0, n: int = 1000) -> float:
+    """σ of the entry nearest `t` in `FlowMatchEulerDiscreteScheduler(n, shift)`'s
+    training table (s = linspace(1, 1/n, n), σ = shift·s / (1 + (shift-1)·s)):
+    the FastWan DMD rule (fastvideo-rs schedulers/dmd.rs, DMD_TRAINING_NOISE_SHIFT
+    = 8, whatever the recipe's flow_shift). 757 -> 0.756757, 522 -> 0.521739."""
+    s = torch.linspace(1.0, 1.0 / n, n, dtype=torch.float64)
+    sig = shift * s / (1.0 + (shift - 1.0) * s)
+    i = int(torch.argmin((sig * n - t).abs()))
+    return float(sig[i])
+
+
+def warp_self_forcing(steps, shift: float = 5.0, n: int = 1000) -> list[float]:
+    """`SelfForcingFlowMatchScheduler(n, shift, sigma_min=0, extra_one_step)`'s
+    `warp_denoising_step`: [1000, 750, 500, 250] -> 1000, 937.5, 833.33, 625
+    (σ = t / 1000). fastvideo-rs schedulers/self_forcing.rs; longlive-rs causal.rs."""
+    lin = torch.linspace(1.0, 0.0, n + 1)[:-1]
+    tab = torch.cat([(shift * lin / (1 + (shift - 1) * lin)) * n, torch.zeros(1)])
+    return [float(tab[n - int(s)]) for s in steps]
+
+
 @dataclass(frozen=True)
 class DmdLadder:
-    """A distilled student's rungs: `timesteps` out of `train_steps`, optionally
-    warped by `shift` (LongLive's DMD 1000 / 750 / 500 / 250 on shift 5).
+    """A distilled student's rungs.
 
-    `sigmas` are the noise levels the model is evaluated at; `model_t` the
-    timestep values it is conditioned on (σ·1000)."""
+    rule:
+      - "table":  timesteps fed as given, σ from the shift-`shift` training table
+                  (FastVideo's DMD students: FastWan 2.1 at 8, FastWan 2.2 at 5).
+      - "table8": "table" at shift 8 whatever `shift` says.
+      - "warp":   timesteps warped onto the shift-`shift` Self-Forcing table,
+                  σ = t / 1000 (Self-Forcing, LongLive, LongLive-Plug).
+      - "linear": σ = t / 1000 (tests)."""
 
     timesteps: tuple[float, ...]
-    shift: float = 1.0
+    rule: str = "table8"
+    shift: float = 5.0
     train_steps: int = 1000
 
     @property
-    def sigmas(self) -> list[float]:
-        return [float(shift_sigma(t / self.train_steps, self.shift)) for t in self.timesteps]
+    def model_t(self) -> list[float]:
+        if self.rule == "warp":
+            return warp_self_forcing(self.timesteps, self.shift, self.train_steps)
+        return [float(t) for t in self.timesteps]
 
     @property
-    def model_t(self) -> list[float]:
-        return [s * self.train_steps for s in self.sigmas]
+    def sigmas(self) -> list[float]:
+        if self.rule in ("table", "table8"):
+            shift = 8.0 if self.rule == "table8" else self.shift
+            return [training_table_sigma(t, shift, self.train_steps) for t in self.timesteps]
+        return [t / self.train_steps for t in self.model_t]
 
 
 def dmd_sample(predict_v, x: torch.Tensor, ladder: DmdLadder, generator: torch.Generator, on_step=None, clamp=None) -> torch.Tensor:
@@ -68,9 +98,37 @@ def dmd_sample(predict_v, x: torch.Tensor, ladder: DmdLadder, generator: torch.G
     return x
 
 
-def scheduler_sample(predict_v, x: torch.Tensor, scheduler, steps: int, on_step=None, clamp=None, device=None) -> torch.Tensor:
-    """A diffusers flow scheduler (`set_timesteps`, `step`)."""
-    scheduler.set_timesteps(steps, device=device or x.device)
+def euler_distill_sample(predict_v, x: torch.Tensor, ladder: DmdLadder, on_step=None) -> torch.Tensor:
+    """LongLive-Plug's step-distilled Euler: x <- x + (σ_{i+1} - σ_i)·v, σ_end = 0,
+    no re-noising (fastvideo-rs wan/pipeline.rs step_distill_denoise)."""
+    sig = ladder.sigmas + [0.0]
+    for i, t in enumerate(ladder.model_t):
+        v = predict_v(x, t)
+        x = (x.float() + (sig[i + 1] - sig[i]) * v.float()).to(x.dtype)
+        if on_step is not None:
+            on_step(i, len(ladder.model_t))
+    return x
+
+
+def wan_release_sigmas(steps: int, shift: float):
+    """The Wan release's (and fastvideo-rs's default) UniPC sigmas before the
+    scheduler's own shift: linspace(shift(f32 0.999), 0, steps + 1)[:-1]. A
+    `use_flow_sigmas` diffusers scheduler then shifts them again, which is the
+    release's double shift (FlowUniPCMultistepScheduler(shift) shifts its
+    training sigmas, then set_timesteps shifts once more)."""
+    import numpy as np
+
+    smax = float(shift_sigma(float(np.float32(1.0 - 1.0 / 1000)), shift))
+    # An ndarray: diffusers multiplies it by the shift.
+    return np.linspace(smax, 0.0, steps + 1)[:-1]
+
+
+def scheduler_sample(predict_v, x: torch.Tensor, scheduler, steps: int, on_step=None, clamp=None, device=None, sigmas=None) -> torch.Tensor:
+    """A diffusers flow scheduler (`set_timesteps`, `step`); `sigmas` overrides the grid."""
+    if sigmas is not None:
+        scheduler.set_timesteps(sigmas=sigmas, device=device or x.device)
+    else:
+        scheduler.set_timesteps(steps, device=device or x.device)
     if hasattr(scheduler, "set_begin_index"):
         scheduler.set_begin_index(0)
     timesteps = scheduler.timesteps

@@ -1,0 +1,3620 @@
+{
+ "version": 1,
+ "studio_version": 1,
+ "engines": {
+  "h3": {
+   "label": "MiniMax-H3 \u00b7 TPU",
+   "blurb": "MiniMax-H3 and its distillations with audio: diffusers' MiniMax-H3 blocks on TorchTPU."
+  },
+  "ltx": {
+   "label": "LTX-2.5 \u00b7 TPU",
+   "blurb": "LTX-2.5 22B with audio: diffusers' LTX-2.5 pipeline on TorchTPU."
+  },
+  "wan": {
+   "label": "Wan \u00b7 TPU",
+   "blurb": "Wan 2.1 / 2.2 and their few-step students: diffusers' Wan models on TorchTPU."
+  },
+  "causal": {
+   "label": "Causal Wan \u00b7 TPU",
+   "blurb": "Self-Forcing, History Forcing and LongLive long videos: block-causal rollouts with a K/V cache over Wan."
+  }
+ },
+ "families": [
+  {
+   "id": "h3",
+   "engine": "h3",
+   "label": "H3",
+   "default_model": "fasth3-v2"
+  },
+  {
+   "id": "fastwan",
+   "engine": "mixed",
+   "label": "FastWan",
+   "default_model": "fastwan-1.3b"
+  },
+  {
+   "id": "longlive",
+   "engine": "causal",
+   "label": "LongLive",
+   "default_model": "longlive2-rs"
+  },
+  {
+   "id": "ltx-rs",
+   "engine": "ltx",
+   "label": "LTX-2.5 \u00b7 Rust",
+   "default_model": "ltx25-rs"
+  },
+  {
+   "id": "ltx",
+   "engine": "ltx",
+   "label": "LTX-2.5",
+   "default_model": "ltx25-distill-sol"
+  },
+  {
+   "id": "wan",
+   "engine": "mixed",
+   "label": "Wan 2.2",
+   "default_model": "fastwan22-ti2v-5b"
+  },
+  {
+   "id": "fv-h3",
+   "engine": "h3",
+   "label": "H3 via FastVideo",
+   "default_model": "fasth3-4step-vsa"
+  }
+ ],
+ "tasks": {
+  "t2v": {
+   "label": "Text to video",
+   "inputs": []
+  },
+  "fl2v": {
+   "label": "First / last frame",
+   "inputs": [
+    "first_image",
+    "last_image"
+   ],
+   "optional": [
+    "last_image"
+   ],
+   "help": "Keyframes: a first image, optionally a last one (h3: FL2VA)."
+  },
+  "i2v": {
+   "label": "Image to video",
+   "inputs": [
+    "first_image"
+   ]
+  },
+  "ref2v": {
+   "label": "Reference",
+   "inputs": [
+    "references"
+   ],
+   "help": "Keep a subject from reference images (h3 also takes reference video / audio)."
+  },
+  "a2v": {
+   "label": "Audio to video",
+   "inputs": [
+    "audio"
+   ]
+  },
+  "long": {
+   "label": "Long video",
+   "inputs": [],
+   "help": "Causal block-by-block generation (Self-Forcing)."
+  },
+  "extend": {
+   "label": "Extend",
+   "inputs": [
+    "video"
+   ]
+  },
+  "retake": {
+   "label": "Retake",
+   "inputs": [
+    "video"
+   ]
+  },
+  "regen2k": {
+   "label": "Regenerate 2K",
+   "inputs": [
+    "draft"
+   ],
+   "help": "Refine a 480p / 768p draft to 2560\u00d71440 keeping its composition."
+  }
+ },
+ "knobs": {
+  "h3.steps": {
+   "label": "Steps",
+   "type": "int",
+   "min": 1,
+   "max": 50,
+   "default": 49,
+   "group": "quality",
+   "help": "Forwards on the uniform Euler ladder."
+  },
+  "fw.cache_frames": {
+   "label": "K/V cache (latent frames)",
+   "type": "int",
+   "min": 6,
+   "max": 24,
+   "default": 12,
+   "group": "long"
+  },
+  "fw.sink_frames": {
+   "label": "Sink frames",
+   "type": "int",
+   "min": 0,
+   "max": 6,
+   "default": 3,
+   "group": "long"
+  },
+  "fv.steps": {
+   "label": "Steps",
+   "type": "int",
+   "min": 1,
+   "max": 60,
+   "default": null,
+   "group": "quality"
+  },
+  "fv.guidance": {
+   "label": "Guidance",
+   "type": "float",
+   "min": 0.0,
+   "max": 15.0,
+   "step": 0.5,
+   "default": null,
+   "group": "quality"
+  },
+  "fv.fps": {
+   "label": "FPS",
+   "type": "select",
+   "options": [
+    [
+     "24",
+     "24"
+    ],
+    [
+     "25",
+     "25"
+    ],
+    [
+     "48",
+     "48"
+    ],
+    [
+     "50",
+     "50"
+    ]
+   ],
+   "default": "24",
+   "group": "output"
+  },
+  "fv.reference_strength": {
+   "label": "Reference strength",
+   "type": "float",
+   "min": 0.0,
+   "max": 1.5,
+   "step": 0.05,
+   "default": 1.0,
+   "group": "quality"
+  }
+ },
+ "models": [
+  {
+   "id": "fasth3-v2",
+   "family": "h3",
+   "label": "FastH3 V2 \u00b7 8 steps",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "turbo",
+   "recommended": true,
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "fasth3-v2",
+    "steps": 8
+   },
+   "blurb": "FastH3 V2: DMD rungs 999\u2026125 at shifts 10 / 3, dense attention (the release's VSA has no TPU kernel; its gates are dropped).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "FastVideo/FastVideo-FastH3-8-Step-V2"
+    },
+    "schedule": {
+     "type": "dmd",
+     "rungs": [
+      999,
+      874,
+      749,
+      624,
+      500,
+      375,
+      250,
+      125
+     ]
+    },
+    "video_shift": 10.0,
+    "audio_shift": 3.0,
+    "text_layers": 51
+   }
+  },
+  {
+   "id": "fasth3-v1",
+   "family": "h3",
+   "label": "FastH3 V1 \u00b7 4 steps",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "fasth3-v1",
+    "steps": 4
+   },
+   "blurb": "FastH3 Preview v1 on h3-rs's DMD rungs 999 / 749 / 500 / 250. Dense-datafree adapter (see docs/models.md).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "dmd",
+     "rungs": [
+      999,
+      749,
+      500,
+      250
+     ]
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA",
+      "allow": [
+       "dense-datafree/adapter_model.safetensors"
+      ],
+      "file": "dense-datafree/adapter_model.safetensors",
+      "format": "fastvideo_v2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3-plug4",
+   "family": "h3",
+   "label": "Draft \u00b7 LongLive-Plug 4 steps",
+   "tasks": [
+    "t2v",
+    "fl2v",
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "aliases": [
+    "draft"
+   ],
+   "tier": "draft",
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3-plug4",
+    "steps": 4
+   },
+   "blurb": "LongLive-Plug few-step adapter: 4 forwards re-noised at knots 1000 / 750 / 500 / 250 (seeded).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "renoise",
+     "knots": [
+      1000,
+      750,
+      500,
+      250
+     ]
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step",
+      "allow": [
+       "generator_lora.pt"
+      ],
+      "file": "generator_lora.pt",
+      "format": "plug_pt"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3-turbo4",
+   "family": "h3",
+   "label": "MiniMax-H3 Turbo \u00b7 4 steps (LightX2V)",
+   "tasks": [
+    "t2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3-turbo4",
+    "steps": 4
+   },
+   "blurb": "LightX2V FL2V Turbo v1.0, 4 forwards at shifts 6 / 3.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 6.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "lightx2v/Minimax-h3-Turbo",
+      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "allow": [
+       "minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors"
+      ],
+      "file": "minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors",
+      "format": "peft"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3-turbo4-ref",
+   "family": "h3",
+   "label": "MiniMax-H3 Turbo Ref2VA \u00b7 4 steps",
+   "tasks": [
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3-turbo4-ref",
+    "steps": 4
+   },
+   "blurb": "LightX2V Ref2V Turbo v0.1 on the reference transformer, 4 forwards.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "lightx2v/Minimax-h3-Turbo",
+      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "allow": [
+       "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors"
+      ],
+      "file": "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors",
+      "format": "peft"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3-turbo8",
+   "family": "h3",
+   "label": "MiniMax-H3 Turbo \u00b7 8 steps (LightX2V v1.2)",
+   "tasks": [
+    "t2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3-turbo8",
+    "steps": 8
+   },
+   "blurb": "LightX2V FL2V Turbo 8-step v1.2 (AdaLN pairs included), 8 forwards.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 9
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "lightx2v/Minimax-h3-Turbo",
+      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "allow": [
+       "minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors"
+      ],
+      "file": "minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors",
+      "format": "lightx2v"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3-turbo8-ref",
+   "family": "h3",
+   "label": "MiniMax-H3 Turbo Ref2VA \u00b7 8 steps",
+   "tasks": [
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3-turbo8-ref",
+    "steps": 8
+   },
+   "blurb": "LightX2V Ref2V Turbo 8-step v1.0 on the reference transformer.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 9
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "lightx2v/Minimax-h3-Turbo",
+      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "allow": [
+       "minimax_h3_ref2v_turbo_8step_v1.0_768p_bf16.safetensors"
+      ],
+      "file": "minimax_h3_ref2v_turbo_8step_v1.0_768p_bf16.safetensors",
+      "format": "peft"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3",
+   "family": "h3",
+   "label": "MiniMax-H3 base \u00b7 49 steps",
+   "tasks": [
+    "t2v",
+    "fl2v",
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "max",
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3",
+    "steps": 49
+   },
+   "blurb": "The base model on its uniform Euler ladder (Steps knob, 49 forwards by default).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "h3.steps"
+   ],
+   "knob_defaults": {
+    "h3.steps": 49
+   },
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 50
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51
+   }
+  },
+  {
+   "id": "h3-cfg",
+   "family": "h3",
+   "label": "MiniMax-H3 CFG-distilled \u00b7 49 steps",
+   "tasks": [
+    "t2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "h3-cfg",
+    "steps": 49
+   },
+   "blurb": "LongLive-Plug CFG adapter: guidance folded into the weights, one forward per step.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "h3.steps"
+   ],
+   "knob_defaults": {
+    "h3.steps": 49
+   },
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 50
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "Efficient-Large-Model/LongLive-Plug-MiniMax-H3-cfg",
+      "allow": [
+       "adapter_model.safetensors"
+      ],
+      "file": "adapter_model.safetensors",
+      "format": "peft"
+     }
+    ]
+   }
+  },
+  {
+   "id": "fasth3-omni",
+   "family": "h3",
+   "label": "FastH3 Omni \u00b7 Ref2VA 8 steps",
+   "tasks": [
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "fasth3-omni",
+    "steps": 8
+   },
+   "blurb": "FastH3 Omni: progressive-distillation heads fused per step, 8 forwards, reference-to-video. Dense attention.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "pdd",
+     "indices": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      28,
+      32
+     ]
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "transformer": {
+     "type": "omni",
+     "repo": "FastVideo/FastVideo-FastH3-Omni-8-Step-V1",
+     "allow": [
+      "transformer_ref/*"
+     ],
+     "subfolder": "transformer_ref"
+    }
+   }
+  },
+  {
+   "id": "fasth3-trim",
+   "family": "h3",
+   "label": "FastH3 Trim \u00b7 8 steps",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "fasth3-trim",
+    "steps": 8
+   },
+   "blurb": "FastH3 Trim: 42 of 50 blocks with rank-16 factorized AdaLN, bf16 weights (the NVFP4 file is a Blackwell format), V2's rungs.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "dmd",
+     "rungs": [
+      999,
+      874,
+      749,
+      624,
+      500,
+      375,
+      250,
+      125
+     ]
+    },
+    "video_shift": 10.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "transformer": {
+     "type": "trim",
+     "repo": "FastVideo/FastVideo-FastH3-Trim-8-Step",
+     "allow": [
+      "transformer/*",
+      "vae/config.json",
+      "vae/diffusion_pytorch_model.safetensors"
+     ]
+    }
+   }
+  },
+  {
+   "id": "pika-flex",
+   "family": "h3",
+   "label": "Pika H3 Flex \u00b7 6 steps",
+   "tasks": [
+    "fl2v",
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "pika-flex",
+    "steps": 6
+   },
+   "blurb": "Pika-H3-Flex: diffusers' Pika blocks with their 6-step re-noised list and the workflow's adapter.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "pika",
+    "base": {
+     "repo": "Pika-Labs/Pika-H3-Flex"
+    },
+    "schedule": {
+     "type": "pika"
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "adapters": [
+     {
+      "repo": "Pika-Labs/Pika-H3-Flex",
+      "allow": [
+       "fl2va/adapter.safetensors"
+      ],
+      "file": "fl2va/adapter.safetensors",
+      "format": "peft",
+      "workflows": [
+       "fl2va"
+      ]
+     },
+     {
+      "repo": "Pika-Labs/Pika-H3-Flex",
+      "allow": [
+       "ref2va/adapter.safetensors"
+      ],
+      "file": "ref2va/adapter.safetensors",
+      "format": "peft",
+      "workflows": [
+       "ref2va"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "regen-2k",
+   "family": "h3",
+   "label": "Open-H3 Regenerate 2K \u00b7 3 steps",
+   "tasks": [
+    "regen2k"
+   ],
+   "audio": false,
+   "fps": 24,
+   "sizes": [
+    [
+     2560,
+     1440
+    ],
+    [
+     1440,
+     2560
+    ]
+   ],
+   "default_size": [
+    2560,
+    1440
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 124,
+    "default": 124,
+    "choices": [
+     124
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "h3",
+    "id": "regen-2k",
+    "steps": 3
+   },
+   "blurb": "Not available on TPU yet (see docs/models.md).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 4
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "unsupported": "Open-H3 Regenerate 2K is not ported to TPU yet: diffusers has no pipeline for its latent upscaler, sharp-curve branches or fast decoder."
+   }
+  },
+  {
+   "id": "fastwan-1.3b",
+   "family": "fastwan",
+   "label": "FastWan 2.1 1.3B \u00b7 3 steps",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     640,
+     352
+    ],
+    [
+     480,
+     272
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "4n+1",
+    "min": 17,
+    "max": 81,
+    "default": 81,
+    "choices": [
+     81,
+     49,
+     33,
+     17
+    ]
+   },
+   "recommended": true,
+   "engine": "wan",
+   "studio": {
+    "engine": "fastwan",
+    "id": "fastwan-1.3b",
+    "steps": 3
+   },
+   "blurb": "FastWan 2.1 1.3B: 3 DMD steps, decoded by TAEHV (taew2_1). Dense attention.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "wan",
+    "sources": {
+     "base": {
+      "repo": "FastVideo/FastWan2.1-T2V-1.3B-Diffusers"
+     }
+    },
+    "sampler": {
+     "type": "dmd",
+     "timesteps": [
+      1000,
+      757,
+      522
+     ],
+     "rule": "table",
+     "shift": 8.0
+    },
+    "decoder": "taew2_1"
+   }
+  },
+  {
+   "id": "self-forcing-1.3b",
+   "family": "fastwan",
+   "label": "Self-Forcing 1.3B \u00b7 long video",
+   "tasks": [
+    "long"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     640,
+     352
+    ],
+    [
+     480,
+     272
+    ]
+   ],
+   "default_size": [
+    640,
+    352
+   ],
+   "frames": {
+    "grid": "12n+9",
+    "min": 57,
+    "max": 969,
+    "default": 165,
+    "choices": [
+     165,
+     321,
+     477,
+     969
+    ]
+   },
+   "engine": "causal",
+   "studio": {
+    "engine": "fastwan",
+    "id": "self-forcing-1.3b",
+    "steps": 4
+   },
+   "blurb": "Self-Forcing: 3-frame blocks, 4 DMD steps each, over a K/V cache; long videos with shots.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fw.cache_frames",
+    "fw.sink_frames"
+   ],
+   "tpu": {
+    "kind": "causal",
+    "preset": "self_forcing",
+    "base": {
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+    },
+    "decoder": "taew2_1",
+    "transformer": {
+     "type": "release",
+     "repo": "gdhe17/Self-Forcing",
+     "allow": [
+      "checkpoints/self_forcing_dmd.pt"
+     ],
+     "file": "checkpoints/self_forcing_dmd.pt",
+     "prefer": "ema"
+    }
+   }
+  },
+  {
+   "id": "history-forcing-1.3b",
+   "family": "fastwan",
+   "label": "History Forcing 1.3B \u00b7 long video (evaluation only)",
+   "tasks": [
+    "long"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     640,
+     352
+    ],
+    [
+     480,
+     272
+    ]
+   ],
+   "default_size": [
+    640,
+    352
+   ],
+   "frames": {
+    "grid": "12n+9",
+    "min": 57,
+    "max": 969,
+    "default": 165,
+    "choices": [
+     165,
+     321,
+     477,
+     969
+    ]
+   },
+   "hidden": true,
+   "engine": "causal",
+   "studio": {
+    "engine": "fastwan",
+    "id": "history-forcing-1.3b",
+    "steps": 4
+   },
+   "blurb": "History Forcing (evaluation only: the weights carry no licence): Self-Forcing's rollout with its checkpoint.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fw.cache_frames",
+    "fw.sink_frames"
+   ],
+   "tpu": {
+    "kind": "causal",
+    "preset": "history_forcing_plain",
+    "base": {
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+    },
+    "decoder": "taew2_1",
+    "transformer": {
+     "type": "release",
+     "repo": "xzxxntxdy/History-Forcing",
+     "allow": [
+      "dmd/model.pt"
+     ],
+     "file": "dmd/model.pt",
+     "prefer": "ema"
+    }
+   }
+  },
+  {
+   "id": "fasth3-4step-vsa",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Turbo \u00b7 4 steps",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "turbo",
+   "recommended": true,
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fasth3-4step-vsa",
+    "steps": null
+   },
+   "blurb": "FastH3 Preview v1 LoRA on the uniform 5-point grid. The TPU build merges the dense-datafree adapter: the VSA one replaces attention gates dense SDPA does not have.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA",
+      "allow": [
+       "dense-datafree/adapter_model.safetensors"
+      ],
+      "file": "dense-datafree/adapter_model.safetensors",
+      "format": "fastvideo_v2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "sol-h3",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Max \u00b7 4 steps",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "max",
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "sol-h3",
+    "steps": null
+   },
+   "blurb": "FastH3 Preview v1 LoRA on the uniform 5-point grid. The TPU build merges the dense-datafree adapter: the VSA one replaces attention gates dense SDPA does not have.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA",
+      "allow": [
+       "dense-datafree/adapter_model.safetensors"
+      ],
+      "file": "dense-datafree/adapter_model.safetensors",
+      "format": "fastvideo_v2"
+     }
+    ]
+   }
+  },
+  {
+   "id": "fasth3-4step-vsa-480p-taeh3",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Draft \u00b7 480p TAEH3",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "draft",
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fasth3-4step-vsa-480p-taeh3",
+    "steps": null
+   },
+   "blurb": "The Turbo recipe at 480p, decoded by TAEH3 (tiny decoder, draft quality).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA",
+      "allow": [
+       "dense-datafree/adapter_model.safetensors"
+      ],
+      "file": "dense-datafree/adapter_model.safetensors",
+      "format": "fastvideo_v2"
+     }
+    ],
+    "decoder": "taeh3"
+   }
+  },
+  {
+   "id": "h3-ref2v-turbo",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Ref2V Turbo",
+   "tasks": [
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "turbo",
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "h3-ref2v-turbo",
+    "steps": null
+   },
+   "blurb": "LightX2V Ref2V Turbo v0.1, 4 forwards.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "lightx2v/Minimax-h3-Turbo",
+      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "allow": [
+       "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors"
+      ],
+      "file": "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors",
+      "format": "peft"
+     }
+    ]
+   }
+  },
+  {
+   "id": "h3-ref2v-max",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Ref2V Max",
+   "tasks": [
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "tier": "max",
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "h3-ref2v-max",
+    "steps": null
+   },
+   "blurb": "The base model's reference-to-video workflow, 49 forwards.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 50
+    },
+    "video_shift": 12.0,
+    "audio_shift": 3.0,
+    "text_layers": 51
+   }
+  },
+  {
+   "id": "fasth3-trim-nvfp4",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Trim \u00b7 8 steps (bf16)",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fasth3-trim-nvfp4",
+    "steps": null
+   },
+   "blurb": "FastH3 Trim: 42 of 50 blocks with rank-16 factorized AdaLN, bf16 weights (the NVFP4 file is a Blackwell format), V2's rungs.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "dmd",
+     "rungs": [
+      999,
+      874,
+      749,
+      624,
+      500,
+      375,
+      250,
+      125
+     ]
+    },
+    "video_shift": 10.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "transformer": {
+     "type": "trim",
+     "repo": "FastVideo/FastVideo-FastH3-Trim-8-Step",
+     "allow": [
+      "transformer/*",
+      "vae/config.json",
+      "vae/diffusion_pytorch_model.safetensors"
+     ]
+    }
+   }
+  },
+  {
+   "id": "fasth3-v2-nvfp4",
+   "family": "fv-h3",
+   "label": "FastH3 V2 \u00b7 8 steps (bf16)",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fasth3-v2-nvfp4",
+    "steps": null
+   },
+   "blurb": "FastH3 V2: DMD rungs 999\u2026125 at shifts 10 / 3, dense attention (the release's VSA has no TPU kernel; its gates are dropped).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "FastVideo/FastVideo-FastH3-8-Step-V2"
+    },
+    "schedule": {
+     "type": "dmd",
+     "rungs": [
+      999,
+      874,
+      749,
+      624,
+      500,
+      375,
+      250,
+      125
+     ]
+    },
+    "video_shift": 10.0,
+    "audio_shift": 3.0,
+    "text_layers": 51
+   }
+  },
+  {
+   "id": "h3-lightx2v-turbo",
+   "family": "fv-h3",
+   "label": "MiniMax-H3 Turbo LightX2V",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1344,
+     768
+    ],
+    [
+     768,
+     1344
+    ],
+    [
+     768,
+     768
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     480,
+     288
+    ],
+    [
+     288,
+     480
+    ]
+   ],
+   "default_size": [
+    1344,
+    768
+   ],
+   "frames": {
+    "grid": "17n+5",
+    "min": 124,
+    "max": 345,
+    "default": 124,
+    "choices": [
+     124,
+     158,
+     192,
+     243,
+     294,
+     345
+    ]
+   },
+   "engine": "h3",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "h3-lightx2v-turbo",
+    "steps": null
+   },
+   "blurb": "LightX2V FL2V Turbo v1.2 (alpha 8), 4 forwards at shifts 6 / 3.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "h3",
+    "pipeline": "minimax",
+    "base": {
+     "repo": "MiniMaxAI/MiniMax-H3",
+     "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"
+    },
+    "schedule": {
+     "type": "uniform",
+     "points": 5
+    },
+    "video_shift": 6.0,
+    "audio_shift": 3.0,
+    "text_layers": 51,
+    "adapters": [
+     {
+      "repo": "lightx2v/Minimax-h3-Turbo",
+      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "allow": [
+       "minimax_h3_fl2v_turbo_4step_v1.2_768p_bf16.safetensors"
+      ],
+      "file": "minimax_h3_fl2v_turbo_4step_v1.2_768p_bf16.safetensors",
+      "format": "peft"
+     }
+    ]
+   }
+  },
+  {
+   "id": "ltx25-distill-sol",
+   "family": "ltx",
+   "label": "LTX-2.5 Turbo (distilled, two stages)",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v",
+    "a2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1920,
+     1088
+    ],
+    [
+     1088,
+     1920
+    ],
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1280,
+     768
+    ],
+    [
+     768,
+     1280
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    1280,
+    704
+   ],
+   "frames": {
+    "grid": "8n+1",
+    "min": 9,
+    "max": 481,
+    "default": 121,
+    "choices": [
+     49,
+     97,
+     121,
+     169,
+     241,
+     361,
+     481
+    ]
+   },
+   "tier": "turbo",
+   "recommended": true,
+   "engine": "ltx",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "ltx25-distill-sol",
+    "steps": null
+   },
+   "blurb": "LTX-2.5 distilled: 8 steps at half size, \u00d72 latent upsample, 3 refine steps. Dense attention (the GPU build's sparse attention has no TPU kernel).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fv.fps"
+   ],
+   "tpu": {
+    "kind": "ltx",
+    "base": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "model_index.json",
+      "tokenizer/*",
+      "text_encoder/*",
+      "connectors/*",
+      "vae/*",
+      "audio_vae/*",
+      "vocoder/*",
+      "scheduler/*",
+      "transformer/*",
+      "latent_upsampler/*"
+     ]
+    },
+    "two_stage": true,
+    "decoder": "vae"
+   }
+  },
+  {
+   "id": "ltx25-distill-dense",
+   "family": "ltx",
+   "label": "LTX-2.5 Max (distilled, dense)",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1920,
+     1088
+    ],
+    [
+     1088,
+     1920
+    ],
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1280,
+     768
+    ],
+    [
+     768,
+     1280
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    1280,
+    704
+   ],
+   "frames": {
+    "grid": "8n+1",
+    "min": 9,
+    "max": 481,
+    "default": 121,
+    "choices": [
+     49,
+     97,
+     121,
+     169,
+     241,
+     361,
+     481
+    ]
+   },
+   "tier": "max",
+   "engine": "ltx",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "ltx25-distill-dense",
+    "steps": null
+   },
+   "blurb": "LTX-2.5 distilled, two stages, dense attention.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fv.fps"
+   ],
+   "tpu": {
+    "kind": "ltx",
+    "base": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "model_index.json",
+      "tokenizer/*",
+      "text_encoder/*",
+      "connectors/*",
+      "vae/*",
+      "audio_vae/*",
+      "vocoder/*",
+      "scheduler/*",
+      "transformer/*",
+      "latent_upsampler/*"
+     ]
+    },
+    "two_stage": true,
+    "decoder": "vae"
+   }
+  },
+  {
+   "id": "ltx25-distill-sol-nvfp4-taehv",
+   "family": "ltx",
+   "label": "LTX-2.5 Draft (TAEHV)",
+   "tasks": [
+    "t2v",
+    "i2v",
+    "fl2v",
+    "a2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1920,
+     1088
+    ],
+    [
+     1088,
+     1920
+    ],
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1280,
+     768
+    ],
+    [
+     768,
+     1280
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "8n+1",
+    "min": 9,
+    "max": 481,
+    "default": 121,
+    "choices": [
+     49,
+     97,
+     121,
+     169,
+     241,
+     361,
+     481
+    ]
+   },
+   "tier": "draft",
+   "engine": "ltx",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "ltx25-distill-sol-nvfp4-taehv",
+    "steps": null
+   },
+   "blurb": "LTX-2.5 distilled, two stages, decoded by the wide TAEHV (bf16 weights: NVFP4 is a Blackwell format).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fv.fps"
+   ],
+   "tpu": {
+    "kind": "ltx",
+    "base": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "model_index.json",
+      "tokenizer/*",
+      "text_encoder/*",
+      "connectors/*",
+      "vae/*",
+      "audio_vae/*",
+      "vocoder/*",
+      "scheduler/*",
+      "transformer/*",
+      "latent_upsampler/*"
+     ]
+    },
+    "two_stage": true,
+    "decoder": "taeltx2_3_wide"
+   }
+  },
+  {
+   "id": "ltx25-ref2v",
+   "family": "ltx",
+   "label": "LTX-2.5 Reference (IC-LoRA)",
+   "tasks": [
+    "ref2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1280,
+     720
+    ],
+    [
+     720,
+     1280
+    ],
+    [
+     1600,
+     896
+    ],
+    [
+     896,
+     1600
+    ]
+   ],
+   "default_size": [
+    1280,
+    720
+   ],
+   "frames": {
+    "grid": "8n+1",
+    "min": 9,
+    "max": 241,
+    "default": 121,
+    "choices": [
+     49,
+     97,
+     121,
+     169,
+     241
+    ]
+   },
+   "tier": "max",
+   "engine": "ltx",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "ltx25-ref2v",
+    "steps": null
+   },
+   "blurb": "LTX-2.5 with the Ingredients IC-LoRA: a reference sheet conditions stage 1 (the repo is gated: accept its terms on the Hub).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fv.fps",
+    "fv.reference_strength"
+   ],
+   "tpu": {
+    "kind": "ltx",
+    "base": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "model_index.json",
+      "tokenizer/*",
+      "text_encoder/*",
+      "connectors/*",
+      "vae/*",
+      "audio_vae/*",
+      "vocoder/*",
+      "scheduler/*",
+      "transformer/*",
+      "latent_upsampler/*"
+     ]
+    },
+    "two_stage": true,
+    "decoder": "vae",
+    "ic_lora": {
+     "repo": "Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients",
+     "allow": [
+      "ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors"
+     ],
+     "file": "ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors"
+    }
+   }
+  },
+  {
+   "id": "ltx25-a2v-guided",
+   "family": "ltx",
+   "label": "LTX-2.5 Audio-to-video (guided)",
+   "tasks": [
+    "a2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     1920,
+     1088
+    ],
+    [
+     1088,
+     1920
+    ],
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1280,
+     768
+    ],
+    [
+     768,
+     1280
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    1280,
+    704
+   ],
+   "frames": {
+    "grid": "8n+1",
+    "min": 9,
+    "max": 481,
+    "default": 121,
+    "choices": [
+     49,
+     97,
+     121,
+     169,
+     241,
+     361,
+     481
+    ]
+   },
+   "tier": "max",
+   "engine": "ltx",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "ltx25-a2v-guided",
+    "steps": null
+   },
+   "blurb": "Audio-to-video: the dev transformer guided for 30 steps with the input audio frozen, then the distilled LoRA refines.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fv.fps",
+    "fv.guidance"
+   ],
+   "tpu": {
+    "kind": "ltx",
+    "base": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "model_index.json",
+      "tokenizer/*",
+      "text_encoder/*",
+      "connectors/*",
+      "vae/*",
+      "audio_vae/*",
+      "vocoder/*",
+      "scheduler/*",
+      "transformer_full/*",
+      "latent_upsampler/*",
+      "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"
+     ]
+    },
+    "transformer_subfolder": "transformer_full",
+    "two_stage": true,
+    "decoder": "vae",
+    "stage2_lora": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"
+     ],
+     "file": "ltx-2.5-22b-distilled-lora-450-bf16.safetensors"
+    },
+    "guided": {
+     "steps": 30,
+     "cfg": 3.0,
+     "stg": 1.0,
+     "modality": 3.0,
+     "rescale": 0.7
+    }
+   }
+  },
+  {
+   "id": "fastwan22-ti2v-5b",
+   "family": "wan",
+   "label": "FastWan 2.2 TI2V 5B \u00b7 turbo",
+   "tasks": [
+    "t2v",
+    "i2v"
+   ],
+   "audio": false,
+   "fps": 24,
+   "sizes": [
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1024,
+     576
+    ],
+    [
+     576,
+     1024
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    1280,
+    704
+   ],
+   "frames": {
+    "grid": "4n+1",
+    "min": 9,
+    "max": 161,
+    "default": 121,
+    "choices": [
+     49,
+     81,
+     121,
+     161
+    ]
+   },
+   "tier": "turbo",
+   "recommended": true,
+   "engine": "wan",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fastwan22-ti2v-5b",
+    "steps": null
+   },
+   "blurb": "FastWan 2.2 TI2V 5B: 3 DMD steps, text or first frame.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "wan",
+    "sources": {
+     "base": {
+      "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"
+     }
+    },
+    "ti2v": true,
+    "sampler": {
+     "type": "dmd",
+     "timesteps": [
+      1000,
+      757,
+      522
+     ],
+     "rule": "table",
+     "shift": 5.0
+    },
+    "decoder": "vae"
+   }
+  },
+  {
+   "id": "wan22-ti2v-5b",
+   "family": "wan",
+   "label": "Wan 2.2 TI2V 5B \u00b7 max",
+   "tasks": [
+    "t2v",
+    "i2v"
+   ],
+   "audio": false,
+   "fps": 24,
+   "sizes": [
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1024,
+     576
+    ],
+    [
+     576,
+     1024
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    1280,
+    704
+   ],
+   "frames": {
+    "grid": "4n+1",
+    "min": 9,
+    "max": 161,
+    "default": 121,
+    "choices": [
+     49,
+     81,
+     121,
+     161
+    ]
+   },
+   "negative_prompt": true,
+   "tier": "max",
+   "engine": "wan",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "wan22-ti2v-5b",
+    "steps": null
+   },
+   "blurb": "Wan 2.2 TI2V 5B: UniPC, 50 steps, CFG 5, the release's sigma grid.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [
+    "fv.steps",
+    "fv.guidance"
+   ],
+   "tpu": {
+    "kind": "wan",
+    "sources": {
+     "base": {
+      "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
+     }
+    },
+    "ti2v": true,
+    "sampler": {
+     "type": "scheduler",
+     "steps": 50,
+     "shift": 5.0,
+     "guidance": 5.0,
+     "sigmas": "wan_release"
+    },
+    "decoder": "vae"
+   }
+  },
+  {
+   "id": "fastwan22-ti2v-5b-taehv",
+   "family": "wan",
+   "label": "FastWan 2.2 5B Draft (TAEHV)",
+   "tasks": [
+    "t2v",
+    "i2v"
+   ],
+   "audio": false,
+   "fps": 24,
+   "sizes": [
+    [
+     1280,
+     704
+    ],
+    [
+     704,
+     1280
+    ],
+    [
+     1024,
+     576
+    ],
+    [
+     576,
+     1024
+    ],
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "4n+1",
+    "min": 9,
+    "max": 161,
+    "default": 121,
+    "choices": [
+     49,
+     81,
+     121,
+     161
+    ]
+   },
+   "tier": "draft",
+   "engine": "wan",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fastwan22-ti2v-5b-taehv",
+    "steps": null
+   },
+   "blurb": "FastWan 2.2 TI2V 5B, decoded by TAEHV (taew2_2).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "wan",
+    "sources": {
+     "base": {
+      "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"
+     }
+    },
+    "ti2v": true,
+    "sampler": {
+     "type": "dmd",
+     "timesteps": [
+      1000,
+      757,
+      522
+     ],
+     "rule": "table",
+     "shift": 5.0
+    },
+    "decoder": "taew2_2"
+   }
+  },
+  {
+   "id": "wan14b-plug-4step",
+   "family": "wan",
+   "label": "Wan 2.1 14B \u00b7 LongLive-Plug 4 steps",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "4n+1",
+    "min": 9,
+    "max": 81,
+    "default": 81,
+    "choices": [
+     33,
+     49,
+     81
+    ]
+   },
+   "engine": "wan",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "wan14b-plug-4step",
+    "steps": null
+   },
+   "blurb": "Wan 2.1 14B with LongLive-Plug: few-step \u00d71.0 + CFG \u00d70.5 merged, 4 steps.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "wan",
+    "sources": {
+     "base": {
+      "repo": "Wan-AI/Wan2.1-T2V-14B-Diffusers"
+     },
+     "few": {
+      "repo": "Efficient-Large-Model/LongLive-Plug-Wan2.1-T2V-14B-few-step",
+      "allow": [
+       "generator_lora_lightx2v.safetensors"
+      ]
+     },
+     "cfg": {
+      "repo": "Efficient-Large-Model/LongLive-Plug-Wan2.1-T2V-14B-cfg",
+      "allow": [
+       "adapter_model.safetensors",
+       "adapter_config.json"
+      ]
+     }
+    },
+    "loras": [
+     {
+      "source": "few",
+      "file": "generator_lora_lightx2v.safetensors",
+      "scale": 1.0,
+      "format": "merge"
+     },
+     {
+      "source": "cfg",
+      "file": "adapter_model.safetensors",
+      "scale": 0.5,
+      "format": "merge"
+     }
+    ],
+    "sampler": {
+     "type": "euler_distill",
+     "timesteps": [
+      1000,
+      750,
+      500,
+      250
+     ],
+     "shift": 5.0
+    },
+    "decoder": "vae"
+   }
+  },
+  {
+   "id": "fastwan21-1.3b",
+   "family": "wan",
+   "label": "FastWan 2.1 1.3B (fastvideo-rs)",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "4n+1",
+    "min": 9,
+    "max": 129,
+    "default": 81,
+    "choices": [
+     33,
+     49,
+     81,
+     129
+    ]
+   },
+   "engine": "wan",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "fastwan21-1.3b",
+    "steps": null
+   },
+   "blurb": "FastWan 2.1 1.3B: 3 DMD steps, Wan VAE. Dense attention.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "wan",
+    "sources": {
+     "base": {
+      "repo": "FastVideo/FastWan2.1-T2V-1.3B-Diffusers"
+     }
+    },
+    "sampler": {
+     "type": "dmd",
+     "timesteps": [
+      1000,
+      757,
+      522
+     ],
+     "rule": "table",
+     "shift": 8.0
+    },
+    "decoder": "vae"
+   }
+  },
+  {
+   "id": "sfwan21-1.3b",
+   "family": "wan",
+   "label": "Self-Forcing 1.3B (fastvideo-rs)",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "12n+9",
+    "min": 9,
+    "max": 81,
+    "default": 81,
+    "choices": [
+     33,
+     57,
+     81
+    ]
+   },
+   "engine": "causal",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "sfwan21-1.3b",
+    "steps": null
+   },
+   "blurb": "Self-Forcing Wan 2.1 as a short clip: block-causal rollout over a K/V cache.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "causal",
+    "preset": "sfwan_clip",
+    "base": {
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+    },
+    "decoder": "taew2_1",
+    "transformer": {
+     "type": "diffusers",
+     "repo": "wlsaidhi/SFWan2.1-T2V-1.3B-Diffusers",
+     "allow": [
+      "transformer/*"
+     ]
+    }
+   }
+  },
+  {
+   "id": "longlive-1.3b",
+   "family": "wan",
+   "label": "LongLive 1.3B (non-commercial)",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "12n+9",
+    "min": 9,
+    "max": 81,
+    "default": 81,
+    "choices": [
+     33,
+     57,
+     81
+    ]
+   },
+   "hidden": true,
+   "engine": "causal",
+   "studio": {
+    "engine": "fastvideo",
+    "id": "longlive-1.3b",
+    "steps": null
+   },
+   "blurb": "LongLive 1.0 (CC BY-NC-SA 4.0, non-commercial) as a short clip.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "causal",
+    "preset": "longlive",
+    "base": {
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+    },
+    "decoder": "taew2_1",
+    "transformer": {
+     "type": "release",
+     "repo": "Efficient-Large-Model/LongLive-1.3B",
+     "allow": [
+      "models/longlive_base.pt",
+      "models/lora.pt"
+     ],
+     "file": "models/longlive_base.pt",
+     "prefer": "longlive"
+    },
+    "lora": {
+     "repo": "Efficient-Large-Model/LongLive-1.3B",
+     "allow": [
+      "models/lora.pt"
+     ],
+     "file": "models/lora.pt"
+    }
+   }
+  },
+  {
+   "id": "longlive2-rs",
+   "family": "longlive",
+   "label": "LongLive 2.0 \u00b7 long video",
+   "tasks": [
+    "long"
+   ],
+   "audio": false,
+   "fps": 24,
+   "sizes": [
+    [
+     1280,
+     704
+    ]
+   ],
+   "default_size": [
+    1280,
+    704
+   ],
+   "frames": {
+    "grid": "32n+29",
+    "min": 61,
+    "max": 1021,
+    "default": 253,
+    "choices": [
+     125,
+     253,
+     509,
+     1021
+    ]
+   },
+   "engine": "causal",
+   "studio": {
+    "engine": "longlive",
+    "id": "longlive2-rs",
+    "steps": 4
+   },
+   "blurb": "LongLive 2.0 (NVIDIA Open Model License): 8-frame blocks, UniPC 4 steps, shot cuts with pinned sinks.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "causal",
+    "preset": "longlive2",
+    "base": {
+     "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
+    },
+    "decoder": "taew2_2",
+    "transformer": {
+     "type": "release",
+     "repo": "Efficient-Large-Model/LongLive-2.0-5B",
+     "allow": [
+      "model_bf16.pt"
+     ],
+     "file": "model_bf16.pt",
+     "prefer": "longlive"
+    }
+   }
+  },
+  {
+   "id": "longlive-rs-1.0",
+   "family": "longlive",
+   "label": "LongLive 1.0 \u00b7 long video",
+   "tasks": [
+    "long"
+   ],
+   "audio": false,
+   "fps": 16,
+   "sizes": [
+    [
+     832,
+     480
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "12n+9",
+    "min": 57,
+    "max": 969,
+    "default": 237,
+    "choices": [
+     237,
+     477,
+     969
+    ]
+   },
+   "engine": "causal",
+   "studio": {
+    "engine": "longlive",
+    "id": "longlive-rs-1.0",
+    "steps": 4
+   },
+   "blurb": "LongLive 1.0 (CC BY-NC-SA 4.0, non-commercial): prompt switches with a K/V recache.",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "causal",
+    "preset": "longlive",
+    "base": {
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+    },
+    "decoder": "taew2_1",
+    "transformer": {
+     "type": "release",
+     "repo": "Efficient-Large-Model/LongLive-1.3B",
+     "allow": [
+      "models/longlive_base.pt",
+      "models/lora.pt"
+     ],
+     "file": "models/longlive_base.pt",
+     "prefer": "longlive"
+    },
+    "lora": {
+     "repo": "Efficient-Large-Model/LongLive-1.3B",
+     "allow": [
+      "models/lora.pt"
+     ],
+     "file": "models/lora.pt"
+    }
+   }
+  },
+  {
+   "id": "ltx25-rs",
+   "family": "ltx-rs",
+   "label": "LTX-2.5 \u00b7 8 steps",
+   "tasks": [
+    "t2v"
+   ],
+   "audio": true,
+   "fps": 24,
+   "sizes": [
+    [
+     832,
+     480
+    ],
+    [
+     480,
+     832
+    ],
+    [
+     1280,
+     704
+    ]
+   ],
+   "default_size": [
+    832,
+    480
+   ],
+   "frames": {
+    "grid": "8n+1",
+    "min": 9,
+    "max": 241,
+    "default": 121,
+    "choices": [
+     121,
+     81,
+     49,
+     241
+    ]
+   },
+   "engine": "ltx",
+   "studio": {
+    "engine": "ltx",
+    "id": "ltx25-rs",
+    "steps": 8
+   },
+   "blurb": "LTX-2.5 distilled in one stage at the requested size (ltx-rs's recipe).",
+   "steps": null,
+   "hbm_gib": 0,
+   "knobs": [],
+   "tpu": {
+    "kind": "ltx",
+    "base": {
+     "repo": "Lightricks/LTX-2.5-Diffusers",
+     "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc",
+     "allow": [
+      "model_index.json",
+      "tokenizer/*",
+      "text_encoder/*",
+      "connectors/*",
+      "vae/*",
+      "audio_vae/*",
+      "vocoder/*",
+      "scheduler/*",
+      "transformer/*"
+     ]
+    },
+    "two_stage": false,
+    "decoder": "vae"
+   }
+  }
+ ]
+}

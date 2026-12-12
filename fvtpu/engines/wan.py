@@ -11,9 +11,11 @@ Recipe (`tpu` in the catalog):
     kind: "wan"
     sources: {"base": {repo, allow}, "transformer"?: {...}, "lora_*"?: {...}}
     transformer_subfolder?: str        subfolder of `sources.transformer`
-    loras?: [{"source": key, "file": name, "scale": float}]   fused at load
-    sampler: {"type": "dmd", "timesteps": [...], "shift": s}
-           | {"type": "scheduler", "steps": n, "shift": s, "guidance": g}
+    loras?: [{"source": key, "file": name, "scale": float, "format"?: "merge"}]   fused at load
+                                        ("merge": fvtpu.convert's f32 merge, any key naming)
+    sampler: {"type": "dmd", "timesteps": [...], "rule": "table" | "table8" | "warp", "shift": s}
+           | {"type": "euler_distill", "timesteps": [...], "shift": s}   (LongLive-Plug)
+           | {"type": "scheduler", "steps": n, "shift": s, "guidance": g, "sigmas"?: "wan_release"}
     ti2v: bool                          Wan 2.2 TI2V (first frame as clean latent)
     decoder: "vae" | "taew2_1" | "taew2_2"    default for knob tpu.decoder
 """
@@ -30,7 +32,7 @@ from .. import attention, runtime, weights
 from ..catalog import Job, JobError
 from ..media import Clip, load_image, to_uint8_frames
 from .base import Engine, Progress, Result, register
-from .flow import DmdLadder, dmd_sample, scheduler_sample
+from .flow import DmdLadder, dmd_sample, euler_distill_sample, scheduler_sample, wan_release_sigmas
 
 log = logging.getLogger("fvtpu.wan")
 
@@ -61,11 +63,21 @@ def fuse_loras(pipe, recipe: dict) -> None:
         return
     names, scales = [], []
     for i, lo in enumerate(loras):
+        if lo.get("format") == "merge":  # original Wan / LightX2V names: fvtpu.convert's f32 merge
+            from .. import convert
+
+            root = weights.resolve(recipe["sources"][lo["source"]])
+            f = root / lo["file"] if root.is_dir() else root
+            alpha = lo.get("alpha", convert.lora_alpha(f))
+            convert.merge_lora_state(pipe.transformer, convert.load_state(f), float(lo.get("scale", 1.0)), alpha)
+            continue
         path = weights.resolve(recipe["sources"][lo["source"]])
         name = f"lora{i}"
         pipe.load_lora_weights(str(path), weight_name=lo.get("file"), adapter_name=name)
         names.append(name)
         scales.append(float(lo.get("scale", 1.0)))
+    if not names:
+        return
     pipe.set_adapters(names, adapter_weights=scales)
     pipe.fuse_lora(adapter_names=names, lora_scale=1.0)
     pipe.unload_lora_weights()
@@ -111,7 +123,7 @@ class WanEngine(Engine):
 
     def _encode(self, job: Job):
         p = self.pipe
-        guidance = float(self.recipe.get("sampler", {}).get("guidance", 1.0))
+        guidance = float(job.options.get("fv.guidance") or self.recipe.get("sampler", {}).get("guidance", 1.0))
         cfg = guidance > 1.0
         neg = job.negative_prompt if job.negative_prompt is not None else (DEFAULT_NEGATIVE if cfg else None)
         pe, ne = p.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, num_videos_per_prompt=1, max_sequence_length=512, device=self.dev, dtype=self.dtype)
@@ -191,13 +203,18 @@ class WanEngine(Engine):
         progress.set("denoising", step=0, total_steps=len(sampler.get("timesteps", [])) or sampler.get("steps", 0))
         with timer.span("denoise_s"), torch.no_grad():
             if sampler["type"] == "dmd":
-                ladder = DmdLadder(tuple(sampler["timesteps"]), float(sampler.get("shift", 1.0)))
+                ladder = DmdLadder(tuple(sampler["timesteps"]), sampler.get("rule", "table8"), float(sampler.get("shift", 5.0)))
                 x = dmd_sample(predict_v, x, ladder, gen, on_step, clamp if cond is not None else None)
+            elif sampler["type"] == "euler_distill":
+                ladder = DmdLadder(tuple(sampler["timesteps"]), "warp", float(sampler.get("shift", 5.0)))
+                x = euler_distill_sample(predict_v, x, ladder, on_step)
             else:
                 sched = p.scheduler
                 if "shift" in sampler and hasattr(sched, "register_to_config"):
                     sched = type(sched).from_config(sched.config, flow_shift=float(sampler["shift"]))
-                x = scheduler_sample(predict_v, x, sched, int(sampler["steps"]), on_step, clamp if cond is not None else None, self.dev)
+                steps = int(job.options.get("fv.steps") or sampler["steps"])
+                sig = wan_release_sigmas(steps, float(sampler.get("shift", 5.0))) if sampler.get("sigmas") == "wan_release" else None
+                x = scheduler_sample(predict_v, x, sched, steps, on_step, clamp if cond is not None else None, self.dev, sigmas=sig)
 
         progress.set("decoding")
         with timer.span("decode_s"), torch.no_grad():
