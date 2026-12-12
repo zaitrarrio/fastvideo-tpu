@@ -48,7 +48,9 @@ class DmdLadder:
     """A distilled student's rungs.
 
     rule:
-      - "table8": timesteps fed as given, σ from the shift-8 training table (FastWan).
+      - "table":  timesteps fed as given, σ from the shift-`shift` training table
+                  (FastVideo's DMD students: FastWan 2.1 at 8, FastWan 2.2 at 5).
+      - "table8": "table" at shift 8 whatever `shift` says.
       - "warp":   timesteps warped onto the shift-`shift` Self-Forcing table,
                   σ = t / 1000 (Self-Forcing, LongLive, LongLive-Plug).
       - "linear": σ = t / 1000 (tests)."""
@@ -66,8 +68,9 @@ class DmdLadder:
 
     @property
     def sigmas(self) -> list[float]:
-        if self.rule == "table8":
-            return [training_table_sigma(t, 8.0, self.train_steps) for t in self.timesteps]
+        if self.rule in ("table", "table8"):
+            shift = 8.0 if self.rule == "table8" else self.shift
+            return [training_table_sigma(t, shift, self.train_steps) for t in self.timesteps]
         return [t / self.train_steps for t in self.model_t]
 
 

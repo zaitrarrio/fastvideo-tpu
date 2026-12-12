@@ -11,8 +11,9 @@ Recipe (`tpu` in the catalog):
     kind: "wan"
     sources: {"base": {repo, allow}, "transformer"?: {...}, "lora_*"?: {...}}
     transformer_subfolder?: str        subfolder of `sources.transformer`
-    loras?: [{"source": key, "file": name, "scale": float}]   fused at load
-    sampler: {"type": "dmd", "timesteps": [...], "rule": "table8" | "warp", "shift": s}
+    loras?: [{"source": key, "file": name, "scale": float, "format"?: "merge"}]   fused at load
+                                        ("merge": fvtpu.convert's f32 merge, any key naming)
+    sampler: {"type": "dmd", "timesteps": [...], "rule": "table" | "table8" | "warp", "shift": s}
            | {"type": "euler_distill", "timesteps": [...], "shift": s}   (LongLive-Plug)
            | {"type": "scheduler", "steps": n, "shift": s, "guidance": g, "sigmas"?: "wan_release"}
     ti2v: bool                          Wan 2.2 TI2V (first frame as clean latent)
@@ -62,11 +63,21 @@ def fuse_loras(pipe, recipe: dict) -> None:
         return
     names, scales = [], []
     for i, lo in enumerate(loras):
+        if lo.get("format") == "merge":  # original Wan / LightX2V names: fvtpu.convert's f32 merge
+            from .. import convert
+
+            root = weights.resolve(recipe["sources"][lo["source"]])
+            f = root / lo["file"] if root.is_dir() else root
+            alpha = lo.get("alpha", convert.lora_alpha(f))
+            convert.merge_lora_state(pipe.transformer, convert.load_state(f), float(lo.get("scale", 1.0)), alpha)
+            continue
         path = weights.resolve(recipe["sources"][lo["source"]])
         name = f"lora{i}"
         pipe.load_lora_weights(str(path), weight_name=lo.get("file"), adapter_name=name)
         names.append(name)
         scales.append(float(lo.get("scale", 1.0)))
+    if not names:
+        return
     pipe.set_adapters(names, adapter_weights=scales)
     pipe.fuse_lora(adapter_names=names, lora_scale=1.0)
     pipe.unload_lora_weights()

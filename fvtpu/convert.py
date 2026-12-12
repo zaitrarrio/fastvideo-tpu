@@ -143,6 +143,35 @@ def merge_lora(model: torch.nn.Module, pairs: dict[str, tuple[torch.Tensor, torc
     return len(pairs)
 
 
+def merge_lora_state(model: torch.nn.Module, sd: dict[str, torch.Tensor], weight: float = 1.0, alpha: float | None = None) -> int:
+    """A whole adapter file into `model` (original Wan or diffusers names, PEFT,
+    bare or LightX2V keys): low-rank pairs (a per-module `.alpha` tensor wins
+    over `alpha`), then `.diff` / `.diff_b` full deltas, all × `weight`.
+    A key of any other kind is an error. Returns the tensors applied."""
+    d = to_diffusers(sd)
+    pairs = lora_pairs(sd)
+    alphas = {k[: -len(".alpha")]: float(v.float().reshape(-1)[0]) for k, v in d.items() if k.endswith(".alpha")}
+    n = 0
+    for mod, ab in pairs.items():
+        n += merge_lora(model, {mod: ab}, weight, alphas.get(mod, alpha))
+    mods = dict(model.named_modules())
+    for k, v in d.items():
+        if any(f".{t}." in k for t in ("lora_A", "lora_B", "lora_down", "lora_up")) or k.endswith(".alpha"):
+            continue
+        if k.endswith(".diff") or k.endswith(".diff_b"):
+            mod, attr = (k[: -len(".diff")], "weight") if k.endswith(".diff") else (k[: -len(".diff_b")], "bias")
+            m = mods.get(mod)
+            p = getattr(m, attr, None) if m is not None else None
+            if p is None or p.shape != v.shape:
+                raise KeyError(f"adapter delta {k} has no matching {attr}")
+            with torch.no_grad():
+                p.data = (p.data.float() + weight * v.float().to(p.device)).to(p.dtype)
+            n += 1
+            continue
+        raise KeyError(f"adapter key {k} is neither a LoRA pair, an alpha nor a delta")
+    return n
+
+
 def lora_alpha(path: Path) -> float | None:
     """alpha from a PEFT adapter_config.json next to the file, or safetensors metadata."""
     cfg = path.parent / "adapter_config.json"
