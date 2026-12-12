@@ -1,0 +1,54 @@
+#!/bin/bash
+# A TPU test round (vm.py create --script round.sh fills the @...@ fields).
+# Installs fastvideo-tpu at @REF@ on a uv-managed Python 3.13 (the TPU image's
+# 3.10 cannot take diffusers 0.43.0), runs scripts/tpu/checks.py, then each
+# model in @MODELS@ on real weights, and uploads every log, timing and clip to
+# @RUN@ as it goes. Ends by deleting its own node; the deadline powers it off
+# whatever happens.
+set -uo pipefail
+shutdown -h +@HOURS@ "fvtpu deadline" || true
+RUN=@RUN@
+W=/opt/fvtpu; mkdir -p $W/out; cd $W
+LOG=$W/round.log
+up() { gcloud storage cp -q "$@" >/dev/null 2>&1 || true; }
+step() {  # step NAME CMD...: run, time, log, upload the log
+  local name=$1; shift
+  echo "===== $name: $* " >>$LOG
+  local t0=$(date +%s)
+  "$@" >>$LOG 2>&1; local rc=$?
+  echo "[$name exit $rc, $(( $(date +%s) - t0 )) s]" >>$LOG
+  echo "$name $rc $(( $(date +%s) - t0 ))" >>$W/steps.txt
+  up $LOG $W/steps.txt $RUN/
+  return $rc
+}
+echo "alive $(date -u +%FT%TZ) $(hostname)" >$W/alive.txt; up $W/alive.txt $RUN/
+
+step system bash -c 'uname -a; nproc; free -g | head -2; df -h / | tail -1; ls /dev/vfio /dev/accel* 2>/dev/null'
+step apt bash -c 'apt-get update -qq && apt-get install -y -qq ffmpeg git >/dev/null'
+step clone git clone --depth 1 --branch @REF@ @REPO@ src
+step uv bash -c 'python3 -m pip install -q uv && python3 -m uv python install 3.13 && python3 -m uv venv -p 3.13 venv'
+step install bash -c 'VIRTUAL_ENV=venv python3 -m uv pip install -e "src[tpu,test]" --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu && VIRTUAL_ENV=venv python3 -m uv pip list | grep -iE "^(torch|torch.tpu|jax|jaxlib|libtpu|diffusers|transformers) "'
+PY=$W/venv/bin/python
+export HF_HOME=$W/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$W/convert PYTHONUNBUFFERED=1
+step pytest $PY -m pytest -q src/tests -p no:warnings
+step checks bash -c "$PY src/scripts/tpu/checks.py | tee $W/checks.jsonl"
+up $W/checks.jsonl $RUN/
+grep -q '"check": "splash", "ok": true' $W/checks.jsonl || { export FVTPU_SPLASH=0; echo "splash failed: generations use SDPA (FVTPU_SPLASH=0)" >>$LOG; }
+
+PROMPT="A red fox trots through fresh snow in a birch forest at dawn, soft golden light, the camera tracking beside it."
+for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH]]
+  IFS=: read -r m f wh <<<"$spec"
+  args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$m")
+  [ -n "$f" ] && args+=(--frames "$f")
+  [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
+  step "gen-$m" bash -c "$PY -m fvtpu.cli generate ${args[*]@Q} > $W/out/$m.json"
+  up $W/out/$m.json $RUN/out/
+  find $W/out -name '*.mp4' -newer $W/alive.txt -path "*$m*" -exec gcloud storage cp -q {} $RUN/out/$m/ \; 2>/dev/null
+done
+date -u +%FT%TZ >$W/done.txt; up $W/done.txt $LOG $RUN/
+
+# Delete this node (its service account may delete TPU nodes); the deadline is the backstop.
+MD=http://metadata.google.internal/computeMetadata/v1
+NAME=$(curl -sf -H 'Metadata-Flavor: Google' $MD/instance/attributes/fvtpu-node || true)
+ZONE=$(curl -sf -H 'Metadata-Flavor: Google' $MD/instance/attributes/fvtpu-zone || true)
+[ -n "$NAME" ] && gcloud compute tpus tpu-vm delete "$NAME" --zone "$ZONE" --quiet --async >>$LOG 2>&1; up $LOG $RUN/

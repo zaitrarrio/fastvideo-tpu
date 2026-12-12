@@ -23,7 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # On a TPU VM: pip install -e .[tpu] --extra-index-url https://download.pytorch.org/whl/cpu
-tpu = ["torch_tpu==0.3.0"]
+tpu = ["torch_tpu==0.3.0", "jax"]  # jax: the Pallas kernels torch_tpu wraps (splash attention)
 test = ["pytest"]
 
 [project.scripts]
