@@ -31,7 +31,10 @@ def _generate(a: argparse.Namespace) -> int:
     opts = {}
     for kv in a.option or []:
         k, _, v = kv.partition("=")
-        opts[k] = json.loads(v) if v and v[0] in "[{0123456789-tf" and v not in ("tpu",) else v
+        try:
+            opts[k] = json.loads(v)  # numbers, true / false
+        except json.JSONDecodeError:
+            opts[k] = v  # select values are plain strings
     if opts:
         inp["options"] = opts
     w = Worker(out_root=Path(a.out))
