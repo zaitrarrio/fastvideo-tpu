@@ -161,3 +161,28 @@ def test_unsupported_recipe_refuses():
 
     with pytest.raises(JobError, match="not ported"):
         e.generate(_job(c), Progress("h3", "x"))
+
+
+class _FakeTae(torch.nn.Module):
+    """Records what it was given; emits 124 grey frames at 16x (taeh3's shape)."""
+
+    def __init__(self):
+        super().__init__()
+        self.w = torch.nn.Parameter(torch.zeros(1))
+        self.seen = None
+
+    def decode_video(self, x, parallel=True, show_progress_bar=False):
+        self.seen = x
+        n, t, c, h, w = x.shape
+        return torch.full((n, 124, 3, h * 16, w * 16), 0.5)
+
+
+def test_taeh3_replaces_the_video_decode(monkeypatch):
+    from fvtpu import tae as tae_mod
+
+    fake = _FakeTae()
+    monkeypatch.setattr(tae_mod, "load_tae", lambda *a, **k: fake)
+    c, e = _engine({"pipeline": "minimax", "schedule": {"type": "uniform", "points": 2}, "decoder": "taeh3", "synthetic": True})
+    r = e.generate(_job(c), Progress("h3", "x"))
+    assert fake.seen is not None and fake.seen.shape[2] == 4  # NTCHW, the tiny model's 4 latent channels
+    assert r.clip.frames.shape[0] == 124 and int(r.clip.frames[0, 0, 0, 0]) in (127, 128)

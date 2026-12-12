@@ -25,7 +25,8 @@ Recipe (`tpu` in the catalog):
             | {"type": "dmd", "rungs": [...]}
             | {"type": "renoise", "knots": [...]}
             | {"type": "pdd", "indices": [...]}
-            | {"type": "pika"}                     the pipeline's own list
+            | {"type": "pika"}                     the pipeline's own list, re-noised
+    decoder?: "vae" | "taeh3"                     TAEH3 replaces the video decode
     video_shift, audio_shift: scheduler shifts
     text_layers: 51                                 Qwen3-VL truncated after the tap
     workflows: {"t2v": "t2va", "i2v": "fl2va", "fl2v": "fl2va", "ref2v": "ref2va"}
@@ -201,10 +202,37 @@ def iter_blocks(blk, path=""):
         yield from iter_blocks(v, f"{path}/{k}")
 
 
-def patch_blocks(blocks, *, set_timesteps=None, scheduler_step=None, denoiser=None) -> int:
-    """Replace, by name and in place, every `…set_timesteps`, loop `update` and
-    loop `denoiser` block. Returns how many blocks were replaced; never adds one."""
+def _tae_decode_cls():
+    from diffusers.modular_pipelines.minimax_h3.decoders import MiniMaxH3VideoDecodeStep
+
+    class TaeH3VideoDecodeStep(MiniMaxH3VideoDecodeStep):
+        """TAEH3 in place of the video VAE: it takes the denoiser's latents as they
+        are (before `latents_mean` / `latents_std`) and emits H3's 17n+5 frames in
+        [0, 1] (fastvideo-rs `rt/taehv.rs`, taehv.py `_decode_h3_video`)."""
+
+        def __init__(self, tae_fn):
+            super().__init__()
+            self._tae_fn = tae_fn
+
+        def __call__(self, components, state):
+            block_state = self.get_block_state(state)
+            tae = self._tae_fn()
+            z = block_state.latents.to(next(tae.parameters()).dtype)
+            frames = tae.decode_video(z.transpose(1, 2), parallel=True, show_progress_bar=False)
+            video = frames.transpose(1, 2).float().clamp(0, 1)
+            block_state.videos = components.video_processor.postprocess_video(video, output_type=block_state.output_type)
+            self.set_block_state(state, block_state)
+            return components, state
+
+    return TaeH3VideoDecodeStep
+
+
+def patch_blocks(blocks, *, set_timesteps=None, scheduler_step=None, denoiser=None, video_decode=None) -> int:
+    """Replace, by name and in place, every `…set_timesteps`, loop `update`, loop
+    `denoiser` and video-decode block. Returns how many blocks were replaced;
+    never adds one."""
     from diffusers.modular_pipelines.minimax_h3.before_denoise import MiniMaxH3SetTimestepsStep
+    from diffusers.modular_pipelines.minimax_h3.decoders import MiniMaxH3VideoDecodeStep
     from diffusers.modular_pipelines.minimax_h3.denoise import MiniMaxH3LoopSchedulerStep
 
     n = 0
@@ -217,6 +245,9 @@ def patch_blocks(blocks, *, set_timesteps=None, scheduler_step=None, denoiser=No
             n += 1
         elif denoiser is not None and key == "denoiser":
             parent.sub_blocks[key] = denoiser(blk)
+            n += 1
+        elif video_decode is not None and key.split(".")[-1] == "video" and isinstance(blk, MiniMaxH3VideoDecodeStep):
+            parent.sub_blocks[key] = video_decode()
             n += 1
     return n
 
@@ -350,7 +381,7 @@ def schedulers(recipe: dict):
 
     sch = recipe.get("schedule", {"type": "uniform"})
     vs, as_ = float(recipe.get("video_shift", 12.0)), float(recipe.get("audio_shift", 3.0))
-    if sch["type"] == "renoise":
+    if sch["type"] in ("renoise", "pika"):  # Pika's config: re-noise on its own step list
         kw = dict(stochastic_sampling=True, shift_provided_sigmas=True)
     elif sch["type"] in ("dmd", "pdd"):
         kw = dict(shift_provided_sigmas=False)
@@ -380,6 +411,7 @@ class H3Engine(Engine):
         self.shared: dict = {}
         self.pipes: dict[str, object] = {}
         self.wide = None
+        self.tae = None
         self.gen = torch.Generator()
 
     # -- loading ---------------------------------------------------------
@@ -410,6 +442,9 @@ class H3Engine(Engine):
             plan = pdd_plan(sch["indices"], vs, as_)
             kw["set_timesteps"] = lambda: st_cls(plan["video_sigmas"], plan["audio_sigmas"])
             kw["denoiser"] = lambda blk: pdd_denoiser(blk, lambda: self.wide, plan, sch["indices"])
+        if r.get("decoder", "vae") != "vae":
+            dec_cls = _tae_decode_cls()
+            kw["video_decode"] = lambda: dec_cls(lambda: self.tae)
         if kw:
             n = patch_blocks(blocks, **kw)
             if n == 0:
@@ -545,6 +580,12 @@ class H3Engine(Engine):
             self.loaded = True
             return
         self.shared = {} if self.components is not None else self._shared_components(progress)
+        dec = self.recipe.get("decoder", "vae")
+        if dec != "vae":
+            from ..tae import load_tae, tae_source
+
+            path = None if self.recipe.get("synthetic") else weights.resolve(tae_source(dec))
+            self.tae = load_tae(path, dec, self.dev, self.dtype)
         first = TASK_WORKFLOW[self.model.tasks[0]]
         self._pipeline(first, progress)
         self.loaded = True
@@ -553,6 +594,7 @@ class H3Engine(Engine):
         self.pipes.clear()
         self.shared = {}
         self.wide = None
+        self.tae = None
         super().unload()
 
     # -- jobs --------------------------------------------------------------
