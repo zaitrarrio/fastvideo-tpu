@@ -14,7 +14,7 @@ Recipe (`tpu` in the catalog):
     loras?: [{"source": key, "file": name, "scale": float}]   fused at load
     sampler: {"type": "dmd", "timesteps": [...], "rule": "table8" | "warp", "shift": s}
            | {"type": "euler_distill", "timesteps": [...], "shift": s}   (LongLive-Plug)
-           | {"type": "scheduler", "steps": n, "shift": s, "guidance": g}
+           | {"type": "scheduler", "steps": n, "shift": s, "guidance": g, "sigmas"?: "wan_release"}
     ti2v: bool                          Wan 2.2 TI2V (first frame as clean latent)
     decoder: "vae" | "taew2_1" | "taew2_2"    default for knob tpu.decoder
 """
@@ -31,7 +31,7 @@ from .. import attention, runtime, weights
 from ..catalog import Job, JobError
 from ..media import Clip, load_image, to_uint8_frames
 from .base import Engine, Progress, Result, register
-from .flow import DmdLadder, dmd_sample, euler_distill_sample, scheduler_sample
+from .flow import DmdLadder, dmd_sample, euler_distill_sample, scheduler_sample, wan_release_sigmas
 
 log = logging.getLogger("fvtpu.wan")
 
@@ -112,7 +112,7 @@ class WanEngine(Engine):
 
     def _encode(self, job: Job):
         p = self.pipe
-        guidance = float(self.recipe.get("sampler", {}).get("guidance", 1.0))
+        guidance = float(job.options.get("fv.guidance") or self.recipe.get("sampler", {}).get("guidance", 1.0))
         cfg = guidance > 1.0
         neg = job.negative_prompt if job.negative_prompt is not None else (DEFAULT_NEGATIVE if cfg else None)
         pe, ne = p.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, num_videos_per_prompt=1, max_sequence_length=512, device=self.dev, dtype=self.dtype)
@@ -201,7 +201,9 @@ class WanEngine(Engine):
                 sched = p.scheduler
                 if "shift" in sampler and hasattr(sched, "register_to_config"):
                     sched = type(sched).from_config(sched.config, flow_shift=float(sampler["shift"]))
-                x = scheduler_sample(predict_v, x, sched, int(sampler["steps"]), on_step, clamp if cond is not None else None, self.dev)
+                steps = int(job.options.get("fv.steps") or sampler["steps"])
+                sig = wan_release_sigmas(steps, float(sampler.get("shift", 5.0))) if sampler.get("sigmas") == "wan_release" else None
+                x = scheduler_sample(predict_v, x, sched, steps, on_step, clamp if cond is not None else None, self.dev, sigmas=sig)
 
         progress.set("decoding")
         with timer.span("decode_s"), torch.no_grad():

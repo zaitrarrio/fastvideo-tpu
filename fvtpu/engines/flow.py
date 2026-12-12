@@ -107,9 +107,25 @@ def euler_distill_sample(predict_v, x: torch.Tensor, ladder: DmdLadder, on_step=
     return x
 
 
-def scheduler_sample(predict_v, x: torch.Tensor, scheduler, steps: int, on_step=None, clamp=None, device=None) -> torch.Tensor:
-    """A diffusers flow scheduler (`set_timesteps`, `step`)."""
-    scheduler.set_timesteps(steps, device=device or x.device)
+def wan_release_sigmas(steps: int, shift: float):
+    """The Wan release's (and fastvideo-rs's default) UniPC sigmas before the
+    scheduler's own shift: linspace(shift(f32 0.999), 0, steps + 1)[:-1]. A
+    `use_flow_sigmas` diffusers scheduler then shifts them again, which is the
+    release's double shift (FlowUniPCMultistepScheduler(shift) shifts its
+    training sigmas, then set_timesteps shifts once more)."""
+    import numpy as np
+
+    smax = float(shift_sigma(float(np.float32(1.0 - 1.0 / 1000)), shift))
+    # An ndarray: diffusers multiplies it by the shift.
+    return np.linspace(smax, 0.0, steps + 1)[:-1]
+
+
+def scheduler_sample(predict_v, x: torch.Tensor, scheduler, steps: int, on_step=None, clamp=None, device=None, sigmas=None) -> torch.Tensor:
+    """A diffusers flow scheduler (`set_timesteps`, `step`); `sigmas` overrides the grid."""
+    if sigmas is not None:
+        scheduler.set_timesteps(sigmas=sigmas, device=device or x.device)
+    else:
+        scheduler.set_timesteps(steps, device=device or x.device)
     if hasattr(scheduler, "set_begin_index"):
         scheduler.set_begin_index(0)
     timesteps = scheduler.timesteps
