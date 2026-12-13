@@ -166,3 +166,47 @@ def test_worker_generates_without_autograd(monkeypatch):
     except RuntimeError:
         pass
     assert seen["grad"] is False
+
+
+def test_odd_dtype_submodules_get_their_own_fsdp_unit(tmp_path):
+    """FSDP2 wants one dtype per unit: FastH3 Trim's float16 AdaLN factors
+    inside a bfloat16 block are sharded as units of their own."""
+    import torch.distributed as dist
+    import torch.nn as nn
+    from torch.distributed.device_mesh import init_device_mesh
+    from torch.distributed.fsdp import fully_shard
+
+    from fvtpu.runtime import _odd_dtype_modules
+
+    class Ada(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.proj = nn.Linear(2, 4, dtype=torch.float16)
+
+        def forward(self, x):
+            return self.proj(x.half()[..., :2]).bfloat16()
+
+    class Block(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.a = nn.Linear(4, 4, dtype=torch.bfloat16)
+            self.ada = Ada()
+
+        def forward(self, x):
+            return self.a(x) + self.ada(x)
+
+    blk = Block()
+    assert _odd_dtype_modules(blk) == [blk.ada]
+    assert _odd_dtype_modules(nn.Linear(2, 2)) == []
+    own = not dist.is_initialized()
+    if own:
+        dist.init_process_group("gloo", init_method=f"file://{tmp_path}/pg", rank=0, world_size=1)
+    try:
+        mesh = init_device_mesh("cpu", (1,))
+        for sub in _odd_dtype_modules(blk):
+            fully_shard(sub, mesh=mesh)
+        fully_shard(blk, mesh=mesh)  # refused with mixed dtypes without the split
+        assert blk(torch.randn(3, 4, dtype=torch.bfloat16)).dtype == torch.bfloat16
+    finally:
+        if own:
+            dist.destroy_process_group()

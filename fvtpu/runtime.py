@@ -153,6 +153,27 @@ def block_lists(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) ->
     return [m for n, m in model.named_modules() if isinstance(m, torch.nn.ModuleList) and n.rsplit(".", 1)[-1] in names]
 
 
+def _odd_dtype_modules(block: torch.nn.Module) -> list[torch.nn.Module]:
+    """The largest submodules of `block` whose parameters are all of one dtype
+    other than the block's most common one (by element count)."""
+    count: dict[torch.dtype, int] = {}
+    for p in block.parameters():
+        count[p.dtype] = count.get(p.dtype, 0) + p.numel()
+    if len(count) < 2:
+        return []
+    main = max(count, key=count.get)
+    out: list[torch.nn.Module] = []
+    taken: set[int] = set()
+    for _, m in block.named_modules():
+        if m is block or id(m) in taken:
+            continue
+        dts = {p.dtype for p in m.parameters()}
+        if len(dts) == 1 and main not in dts:
+            out.append(m)
+            taken.update(id(x) for x in m.modules())
+    return out
+
+
 def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -> torch.nn.Module:
     """FSDP2 over every block of every block stack, then the root. A no-op on
     one rank. The model may still be on the host: `fully_shard` moves each
@@ -168,6 +189,10 @@ def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -
     for blocks in block_lists(model, names):
         for block in blocks:
             if id(block) not in inside:
+                # FSDP2 wants one dtype per unit: submodules in another dtype than
+                # the block's (FastH3 Trim's float16 AdaLN factors) get their own.
+                for sub in _odd_dtype_modules(block):
+                    fully_shard(sub, mesh=mesh, reshard_after_forward=True)
                 fully_shard(block, mesh=mesh, reshard_after_forward=True)
                 inside.update(id(m) for m in block.modules())
     # Every other module that owns parameters gets a unit of its own, so that a
