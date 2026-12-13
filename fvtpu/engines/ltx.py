@@ -125,7 +125,8 @@ def _scheduler_classes():
             new = cls.__new__(cls)
             memo[id(self)] = new
             for k, v in self.__dict__.items():
-                new.__dict__[k] = copy.deepcopy(v, memo)
+                if k != "_mask":  # the video conditioning mask stays with the video scheduler
+                    new.__dict__[k] = copy.deepcopy(v, memo)
             if self.__dict__.get("freeze_copies"):
                 new.__dict__["freeze_copies"] = False
                 new.__dict__["frozen"] = True
@@ -152,6 +153,13 @@ def _scheduler_classes():
         def set_noise_generator(self, g, eta=1.0, s_noise=1.0):
             self._g, self._eta, self._sn = g, eta, s_noise
 
+        def set_condition_mask(self, mask):
+            """The condition pipeline's conditioning mask ([B, N, 1], 1 = clean
+            condition). ltx_core blends the condition back in after every step
+            (`post_process_latent`); without it the ancestral noise lands on the
+            first-frame / keyframe tokens the transformer is told are clean."""
+            self._mask = mask
+
         def step(self, model_output, timestep, sample, *a, return_dict=True, **kw):
             if self.step_index is None:
                 self._init_step_index(timestep)
@@ -170,11 +178,29 @@ def _scheduler_classes():
                 std = self._sn * torch.sqrt(torch.clamp(sn**2 - sd**2 * an**2 / ad**2, min=0))
                 eps = torch.randn(x.shape, generator=self._g, dtype=torch.float32, device="cpu").to(x.device)
                 out = (an / ad) * x + std * eps
+                m = self.__dict__.get("_mask")
+                if m is not None and m.shape[1] == out.shape[1]:
+                    m = m[: out.shape[0]].to(device=out.device, dtype=torch.float32)
+                    out = out * (1 - m) + x0 * m
             self._step_index += 1
             out = out.to(model_output.dtype)
             return (out,) if not return_dict else type("O", (), {"prev_sample": out})()
 
     return Euler, AncestralEuler
+
+
+def capture_condition_mask(cp) -> None:
+    """Hand the condition pipeline's conditioning mask (prepare_latents' second
+    output) to its scheduler, if the scheduler takes one."""
+    orig = cp.prepare_latents
+
+    def prepare_latents(*a, **k):
+        out = orig(*a, **k)
+        if hasattr(cp.scheduler, "set_condition_mask"):
+            cp.scheduler.set_condition_mask(out[1])
+        return out
+
+    cp.prepare_latents = prepare_latents
 
 
 # --------------------------------------------------------------------------
@@ -540,6 +566,7 @@ class LtxEngine(Engine):
             elif conds is not None:
                 cp = self._condition_pipe()
                 cp.scheduler = self.pipe.scheduler
+                capture_condition_mask(cp)
                 out1 = cp(conditions=conds, noise_scale=1.0, **call)
             else:
                 out1 = self.pipe(**call)
