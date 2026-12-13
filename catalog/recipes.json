@@ -898,6 +898,7 @@
    },
    "video_shift": 12.0,
    "audio_shift": 3.0,
+   "text_layers": 51,
    "adapters": [
     {
      "repo": "Pika-Labs/Pika-H3-Flex",

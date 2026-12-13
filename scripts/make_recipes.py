@@ -89,7 +89,6 @@ MODELS = {
     "pika-flex": dict(h3({"type": "pika"}, pipeline="pika", base={"repo": "Pika-Labs/Pika-H3-Flex"},
                          adapters=[dict(adapter({"repo": "Pika-Labs/Pika-H3-Flex"}, "fl2va/adapter.safetensors"), workflows=["fl2va"]),
                                    dict(adapter({"repo": "Pika-Labs/Pika-H3-Flex"}, "ref2va/adapter.safetensors"), workflows=["ref2va"])],
-                         text_layers=None,
                          blurb="Pika-H3-Flex: diffusers' Pika blocks with their 6-step re-noised list and the workflow's adapter."),
                       frames=H3_FRAMES),
     "regen-2k": h3(uniform(4), unsupported="Open-H3 Regenerate 2K is not ported to TPU yet: diffusers has no pipeline for its latent upscaler, sharp-curve branches or fast decoder.",
