@@ -140,7 +140,7 @@ def main() -> int:
             p.add_argument("--disk-gb", type=int, default=0)
             p.add_argument("--script", default="startup.sh", choices=["startup.sh", "round.sh"], help="serve, or run a test round")
             p.add_argument("--run", help="round.sh: gs:// folder for logs, timings and clips")
-            p.add_argument("--models", nargs="*", help="round.sh: MODEL[:FRAMES[:WxH]] …")
+            p.add_argument("--models", nargs="*", help="round.sh: MODEL[:FRAMES[:WxH[:VAR=V,…]]] …")
             p.add_argument("--service-account", help="the VM's service account (round.sh uploads and deletes its node with it)")
         if cmd == "delete":
             p.add_argument("--name", required=True)

@@ -57,4 +57,6 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   up $W/out/$tag.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
 done
+for d in $HF_HOME/hub/models--*/snapshots/*/; do r=${d%/}; n=${r%/snapshots/*}; echo "${n##*/models--} ${r##*/}"; done | sed 's/--/\//' > $W/revisions.txt
+up $W/revisions.txt $RUN/
 finish "round complete"
