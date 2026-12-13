@@ -55,7 +55,8 @@ file.
 
 ## TPU runs and claims
 
-- Nothing has run on a TPU or on real weights.
+- Ten wan / causal models have run on one v6e chip on real weights
+  (`docs/runs/2026-12-13-*`); the ltx and h3 engines have not run on a TPU.
 - TPU VMs cost money: create one only with the owner's approval, always with
   `--hours` (the deadline label + startup `shutdown`), and delete it when
   done (`vm.py delete` / `reap`).

@@ -23,9 +23,12 @@ What each model runs, and where it differs from the GPU build, is in
   attention.
 
 **Status:** everything is tested on the CPU with tiny random-weight models
-(`pytest`). Nothing has run on a TPU or on real weights yet, so there are no
-speed numbers. `docs/runbook.md` describes the first TPU round, which needs
-the owner's go-ahead because it costs money.
+(`pytest`). Ten wan / causal models have run on one Cloud TPU v6e chip on
+real weights with clean clips (`docs/runs/2026-12-13-*`; for example FastWan
+1.3B, 81 frames at 832×480, in 4.3 s warm). The LTX and H3 models, which need
+several chips, have not run on a TPU yet. Per-model status is in
+[`docs/models.md`](docs/models.md); `docs/runbook.md` describes a TPU round,
+which costs money.
 
 ## Use
 

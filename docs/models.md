@@ -5,8 +5,18 @@ Every FastVideo Studio model by id, as `catalog/recipes.json` runs it on TPU.
 **Status:**
 - Every recipe parses and builds its pipeline blocks (`tests/test_recipes.py`).
 - Each engine's paths run end to end on tiny random-weight models on the CPU.
-- No model has run on real weights or on a TPU, so there are no speed or
-  memory numbers.
+- On one v6e chip (32 GB HBM), real weights, 2026-12-13
+  (`docs/runs/2026-12-13-*`), clean clips and warm timings:
+  - wan: `fastwan-1.3b`, `fastwan21-1.3b`, `fastwan22-ti2v-5b`,
+    `fastwan22-ti2v-5b-taehv`, `wan22-ti2v-5b`;
+  - causal: `self-forcing-1.3b`, `history-forcing-1.3b`, `sfwan21-1.3b`,
+    `longlive-1.3b`, `longlive-rs-1.0`.
+- `longlive2-rs` does not fit one v6e chip: its K/V cache is ~52 GB at
+  1280×704 (a v5p chip, or the cache sharded across chips).
+- The ltx and h3 engines have not run on a TPU yet (multi-chip, FSDP):
+  `Lightricks/LTX-2.5-Diffusers` is gated (the VM needs a Hub token,
+  `vm.py --hf-token-file`).
+- Peak HBM has not been read on any run.
 
 Revisions:
 - Pinned: MiniMax-H3 `42ed227e…`, LightX2V Turbo `3ec17a32…`, LTX-2.5 `426936f8…`.
