@@ -82,6 +82,36 @@ def center_crop(frames: np.ndarray, w: int, h: int) -> np.ndarray:
 # Schedulers
 
 
+def split_rotary_emb(x: torch.Tensor, freqs: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+    """diffusers' `apply_split_rotary_emb` without in-place updates of views and
+    with the head merge made contiguous: TorchTPU's compiler lowers the
+    original's final `reshape` of a transposed tensor as a `view` and fails."""
+    cos, sin = freqs
+    x_dtype = x.dtype
+    needs_reshape = False
+    if x.ndim != 4 and cos.ndim == 4:
+        b, h, t, _ = cos.shape
+        x = x.reshape(b, t, h, -1).swapaxes(1, 2)
+        needs_reshape = True
+    last = x.shape[-1]
+    if last % 2 != 0:
+        raise ValueError(f"Expected x.shape[-1] to be even for split rotary, got {last}.")
+    split_x = x.reshape(*x.shape[:-1], 2, last // 2).float()
+    first_x, second_x = split_x[..., :1, :], split_x[..., 1:, :]
+    cos_u, sin_u = cos.unsqueeze(-2), sin.unsqueeze(-2)
+    out = torch.cat([first_x * cos_u - sin_u * second_x, second_x * cos_u + sin_u * first_x], dim=-2)
+    out = out.reshape(*out.shape[:-2], last)
+    if needs_reshape:
+        out = out.swapaxes(1, 2).contiguous().reshape(b, t, -1)
+    return out.to(dtype=x_dtype)
+
+
+def install_rotary_patch() -> None:
+    from diffusers.models.transformers import transformer_ltx2
+
+    transformer_ltx2.apply_split_rotary_emb = split_rotary_emb
+
+
 def _scheduler_classes():
     from diffusers import FlowMatchEulerDiscreteScheduler
 
@@ -268,6 +298,7 @@ class LtxEngine(Engine):
         from diffusers import LTX2Pipeline
 
         attention.install()
+        install_rotary_patch()
         r = self.recipe
         if self.pipe is None:
             progress.set("staging", detail="fetching weights")
@@ -295,6 +326,7 @@ class LtxEngine(Engine):
             p.text_encoder.to(self.text_dev)  # Gemma 3 12B stays on the host
         elif p.text_encoder is not None:
             runtime.place(p.text_encoder, self.dev)
+            runtime.sync_after_blocks(p.text_encoder, self.dev)
         if p.transformer is not None:
             runtime.place(p.transformer, self.dev)
         for name in ("connectors", "vae", "audio_vae", "vocoder"):

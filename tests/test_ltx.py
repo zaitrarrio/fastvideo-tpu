@@ -161,3 +161,18 @@ def test_edits_refuse():
     c, e = _engine({}, tasks=("t2v", "extend"))
     with pytest.raises(JobError, match="not ported"):
         e.generate(_job(c, task="extend", inputs={"video": {"b64": ""}}), Progress("ltx", "x"))
+
+
+def test_split_rotary_matches_diffusers():
+    import torch
+    from diffusers.models.transformers.transformer_ltx2 import apply_split_rotary_emb as ref
+
+    from fvtpu.engines.ltx import split_rotary_emb
+
+    g = torch.Generator().manual_seed(0)
+    b, h, t, r = 1, 4, 6, 8
+    cos, sin = torch.randn(b, h, t, r, generator=g), torch.randn(b, h, t, r, generator=g)
+    x3 = torch.randn(b, t, h * 2 * r, generator=g).bfloat16()
+    assert torch.equal(split_rotary_emb(x3, (cos, sin)), ref(x3, (cos, sin)))
+    x4 = torch.randn(b, h, t, 2 * r, generator=g)
+    assert torch.allclose(split_rotary_emb(x4, (cos, sin)), ref(x4, (cos, sin)), atol=1e-6)

@@ -214,6 +214,21 @@ def _tied_groups(model: torch.nn.Module, inside: set[int]) -> list[list[torch.nn
     return list(groups.values())
 
 
+def sync_after_blocks(model: torch.nn.Module, dev: torch.device) -> int:
+    """Materialize after every block of a sharded model on TPU. TorchTPU runs
+    eager ops lazily, so FSDP's freed all-gathers stay alive until the next
+    host read: Gemma's 48 gathered layers (~0.45 GB each) filled a 32 GB v6e
+    chip during one prompt encode. Returns the number of hooks."""
+    if not is_tpu(dev) or world_size() <= 1:
+        return 0
+    n = 0
+    for blocks in block_lists(model):
+        for block in blocks:
+            block.register_forward_hook(lambda *_: sync(dev))
+            n += 1
+    return n
+
+
 def report_memory(tag: str, modules: dict) -> None:
     """Log what each module holds on this rank's chip (local shards only) and,
     where the backend reports it, the allocator's total. Rank 0 only."""
