@@ -37,7 +37,7 @@ def test_merge_lora_state_refuses_unknown_keys():
         convert.merge_lora_state(tr, {"diffusion_model.blocks.0.self_attn.q.weight": torch.zeros(1)})
 
 
-def test_resolve_parts_fetches_configs_and_named_components_only(monkeypatch):
+def test_resolve_parts_fetches_configs_and_named_components_only(monkeypatch, tmp_path):
     import fnmatch
     import sys
     import types
@@ -48,7 +48,7 @@ def test_resolve_parts_fetches_configs_and_named_components_only(monkeypatch):
 
     def fake_snapshot_download(repo, revision=None, allow_patterns=None):
         seen.update(repo=repo, revision=revision, allow=allow_patterns)
-        return "/hub/snap"
+        return str(tmp_path)
 
     monkeypatch.delenv("FVTPU_WEIGHTS", raising=False)
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=fake_snapshot_download))
