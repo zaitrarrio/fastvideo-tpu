@@ -48,6 +48,13 @@ grep -q '"check": "splash", "ok": true' $W/checks.jsonl || echo "splash check fa
 CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] || CHIPS=1
 GEN="$PY -m fvtpu.cli generate"; [ "$CHIPS" -gt 1 ] && GEN="$W/venv/bin/torchrun --nproc-per-node $CHIPS -m fvtpu.cli generate"  # one process per chip
 echo "chips: $CHIPS ($GEN)" >>$LOG
+revisions() {  # the Hub commits used so far, kept across cache prunes
+  for d in $HF_HOME/hub/models--*/snapshots/*/; do [ -d "$d" ] || continue; r=${d%/}; n=${r%/snapshots/*}; echo "${n##*/models--} ${r##*/}"; done | sed 's/--/\//' >> $W/revisions.txt
+  sort -u -o $W/revisions.txt $W/revisions.txt; up $W/revisions.txt $RUN/
+}
+prune() {  # the boot disk is ~97 GB: drop the weight caches when under 60 GB is free
+  [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ] && { echo "pruning caches: $(df -h / | tail -1)" >>$LOG; rm -rf $HF_HOME/hub $FVTPU_CONVERT_CACHE; }
+}
 PROMPT="A red fox trots through fresh snow in a birch forest at dawn, soft golden light, the camera tracking beside it."
 for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   IFS=: read -r m f wh envs <<<"$spec"
@@ -59,7 +66,6 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   step "gen-$tag" env "${envargs[@]}" bash -c "$GEN ${args[*]@Q} > $W/out/$tag.json"
   up $W/out/$tag.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
+  revisions; prune
 done
-for d in $HF_HOME/hub/models--*/snapshots/*/; do r=${d%/}; n=${r%/snapshots/*}; echo "${n##*/models--} ${r##*/}"; done | sed 's/--/\//' > $W/revisions.txt
-up $W/revisions.txt $RUN/
 finish "round complete"
