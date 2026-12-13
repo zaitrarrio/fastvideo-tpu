@@ -36,6 +36,7 @@ No CFG at run time in any H3 recipe: one forward per step.
 
 from __future__ import annotations
 
+import gc
 import logging
 import time
 
@@ -527,6 +528,13 @@ class H3Engine(Engine):
             pipe = blocks.init_pipeline(str(base))
             # One copy of each component across workflows: t2va and fl2va share
             # the 66 GB transformer (a second copy ran the chips out of HBM).
+            # A workflow that needs a transformer the loaded ones do not share
+            # (ref2va's transformer_ref after t2va) evicts them first: two
+            # 66 GB transformers do not fit a v6e-8's HBM beside the rest.
+            if self._evict_for(pipe):
+                self.pipes.clear()
+                gc.collect()
+                runtime.release(self.dev)
             have = dict(self.shared)
             for other in self.pipes.values():
                 for n in other.component_names:
@@ -546,6 +554,15 @@ class H3Engine(Engine):
             self._place(pipe)
         self.pipes[workflow] = pipe
         return pipe
+
+    def _evict_for(self, pipe) -> bool:
+        """True when `pipe` needs a transformer that neither the shared
+        components nor the loaded pipelines hold, while some pipeline already
+        holds one."""
+        heavy = ("transformer", "transformer_ref")
+        held = {n for other in self.pipes.values() for n in heavy if isinstance(getattr(other, n, None), torch.nn.Module)}
+        need = {n for n in heavy if n in pipe.pretrained_component_names and n not in self.shared}
+        return bool(held) and bool(need - held)
 
     def _adapters(self, pipe, workflow: str) -> None:
         tname = "transformer_ref" if workflow == "ref2va" else "transformer"

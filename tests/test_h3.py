@@ -187,3 +187,26 @@ def test_taeh3_replaces_the_video_decode(monkeypatch):
     r = e.generate(_job(c), Progress("h3", "x"))
     assert fake.seen is not None and fake.seen.shape[2] == 4  # NTCHW, the tiny model's 4 latent channels
     assert r.clip.frames.shape[0] == 124 and int(r.clip.frames[0, 0, 0, 0]) in (127, 128)
+
+
+def test_a_new_transformer_partition_evicts_the_loaded_one():
+    """ref2va's transformer_ref after t2va's transformer: the loaded pipelines
+    go first (two 66 GB transformers do not fit a v6e-8 beside the rest)."""
+
+    class Pipe:
+        def __init__(self, names, **mods):
+            self.pretrained_component_names = names
+            for k, v in mods.items():
+                setattr(self, k, v)
+
+    eng = h3.H3Engine.__new__(h3.H3Engine)
+    eng.shared, eng.pipes = {}, {}
+    t2va = Pipe(["text_encoder", "transformer", "vae"])
+    ref2va = Pipe(["text_encoder", "transformer_ref", "vae"])
+    fl2va = Pipe(["text_encoder", "transformer", "vae"])
+    assert not eng._evict_for(t2va)  # nothing loaded yet
+    eng.pipes["t2va"] = Pipe([], transformer=torch.nn.Linear(1, 1))
+    assert not eng._evict_for(fl2va)  # shares the loaded transformer
+    assert eng._evict_for(ref2va)
+    eng.shared = {"transformer_ref": torch.nn.Linear(1, 1)}  # an Omni-style shared transformer_ref
+    assert not eng._evict_for(ref2va)
