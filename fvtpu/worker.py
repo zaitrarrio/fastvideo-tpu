@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import gc
 import logging
+import os
 import threading
 import time
 from pathlib import Path
 from typing import Callable
 
-import os
+import torch
 
 from . import media, runtime, spmd
 from .catalog import Catalog, Job, JobError
@@ -101,7 +102,11 @@ class Worker:
         t_load = time.time()
         engine = self._engine_for(job.model.id, progress)
         load_s = time.time() - t_load
-        result = engine.generate(job, progress)
+        # Inference only. A prompt encode outside no_grad kept Gemma's whole
+        # autograd graph (saved activations and weights) alive through the
+        # prompt embeddings: 28 GB of a v6e chip after one LTX encode.
+        with torch.no_grad():
+            result = engine.generate(job, progress)
         if not runtime.is_main():
             return {}
         progress.set("muxing")

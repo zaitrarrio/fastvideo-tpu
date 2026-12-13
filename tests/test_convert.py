@@ -138,3 +138,31 @@ def test_stream_blocks_runs_like_the_model_and_keeps_host_weights():
     stream_blocks(m, torch.device("cpu"))
     assert torch.equal(m(ids).detach(), ref)
     assert [p.data_ptr() for p in m.layers.parameters()] == host
+
+
+def test_worker_generates_without_autograd(monkeypatch):
+    import torch
+
+    from fvtpu import worker as w
+
+    seen = {}
+
+    class E:
+        def generate(self, job, progress):
+            seen["grad"] = torch.is_grad_enabled()
+            raise RuntimeError("stop")
+
+    wk = w.Worker.__new__(w.Worker)
+    monkeypatch.setattr(wk, "_engine_for", lambda *a: E(), raising=False)
+
+    class J:
+        class model:
+            engine, id = "x", "y"
+
+        frames = 1
+
+    try:
+        wk.generate(J())
+    except RuntimeError:
+        pass
+    assert seen["grad"] is False
