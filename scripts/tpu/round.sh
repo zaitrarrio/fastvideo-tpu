@@ -43,7 +43,7 @@ step pytest $PY -m pytest -q src/tests -p no:warnings
 step checks bash -c "$PY src/scripts/tpu/checks.py | tee $W/checks.jsonl"
 up $W/checks.jsonl $RUN/
 grep -q '"check": "device", "ok": true' $W/checks.jsonl || finish "no TPU device: generations skipped"
-grep -q '"check": "splash", "ok": true' $W/checks.jsonl || { export FVTPU_SPLASH=0; echo "splash failed: generations use SDPA (FVTPU_SPLASH=0)" >>$LOG; }
+grep -q '"check": "splash", "ok": true' $W/checks.jsonl || echo "splash check failed (generations use SDPA unless FVTPU_SPLASH=1)" >>$LOG
 
 CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] || CHIPS=1
 GEN="$PY -m fvtpu.cli generate"; [ "$CHIPS" -gt 1 ] && GEN="$W/venv/bin/torchrun --nproc-per-node $CHIPS -m fvtpu.cli generate"  # one process per chip

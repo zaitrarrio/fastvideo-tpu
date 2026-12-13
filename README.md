@@ -19,7 +19,7 @@ What each model runs, and where it differs from the GPU build, is in
 - Open-H3 Regenerate 2K: listed, but refused with a reason.
 - LTX extend / retake: not offered.
 - The GPU-only speed recipes (MXFP8 / NVFP4 / INT8 weights, VSA / Sol sparse
-  attention, FP8 attention): replaced by the bf16 weights and dense splash
+  attention, FP8 attention): replaced by the bf16 weights and dense
   attention.
 
 **Status:** everything is tested on the CPU with tiny random-weight models
@@ -49,7 +49,7 @@ takes the HTTP jobs.
 
 - `fvtpu/`: the runtime and engines.
   - `runtime.py`: device, dtype, compile, FSDP.
-  - `attention.py`: splash SDPA.
+  - `attention.py`: TorchTPU SDPA, optional splash.
   - `catalog.py`, `worker.py`, `server.py`, `spmd.py`, `cli.py`.
   - `engines/`: `h3`, `ltx`, `wan`, `causal`, `flow`.
   - `convert.py`: original Wan checkpoints and LoRAs to diffusers.

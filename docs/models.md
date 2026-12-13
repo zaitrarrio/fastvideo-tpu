@@ -15,7 +15,7 @@ Revisions:
 
 ## Common deviations from the GPU build
 
-- **Attention:** dense attention everywhere (splash SDPA on TPU). VSA, Sol,
+- **Attention:** dense attention everywhere (TorchTPU SDPA; splash with `FVTPU_SPLASH=1`). VSA, Sol,
   INT8 Q·Kᵀ and FP8 P·V have no TPU kernels. FastH3's VSA gate tensors are
   dropped.
 - **Weights:** bf16 trees. The Studio's MXFP8 / NVFP4 / INT8 files are GPU
