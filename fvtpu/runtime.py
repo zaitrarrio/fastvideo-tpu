@@ -229,6 +229,16 @@ def sync_after_blocks(model: torch.nn.Module, dev: torch.device) -> int:
     return n
 
 
+def release(dev: torch.device) -> None:
+    """Materialize pending work and hand cached blocks back to the allocator."""
+    sync(dev)
+    if is_tpu(dev):
+        try:
+            torch.accelerator.empty_cache()
+        except Exception:  # noqa: BLE001 - not every backend has it
+            pass
+
+
 def report_memory(tag: str, modules: dict) -> None:
     """Log what each module holds on this rank's chip (local shards only) and,
     where the backend reports it, the allocator's total. Rank 0 only."""
@@ -244,13 +254,14 @@ def report_memory(tag: str, modules: dict) -> None:
             if local.device.type != "cpu":
                 n += local.numel() * local.element_size()
         parts.append(f"{name} {n / 1e9:.2f} GB")
+    parts = parts or ["-"]
     total = ""
     try:
         total = f"; allocated {torch.accelerator.memory_allocated() / 1e9:.2f} GB"
         stats = torch.accelerator.memory_stats()
-        keep = {k: v for k, v in stats.items() if any(w in k for w in ("limit", "reserved", "peak", "total"))}
+        keep = {k: round(v / 1e9, 2) for k, v in stats.items() if v and ("bytes.all" in k or "limit" in k)}
         if keep:
-            total += f"; stats {keep}"
+            total += f"; GB {keep}"
     except Exception:  # noqa: BLE001 - not every backend reports it
         pass
     log.info("%s on chip: %s%s", tag, ", ".join(parts), total)

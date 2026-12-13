@@ -464,6 +464,8 @@ class LtxEngine(Engine):
         progress.set("encoding")
         with timer.span("encode_s"):
             text = self._prompt(job, cfg=bool(guided))
+        runtime.release(self.dev)
+        runtime.report_memory("ltx encoded", {})
         passthrough = None
         audio4 = None
         if job.task == "a2v":

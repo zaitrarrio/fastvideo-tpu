@@ -81,7 +81,8 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   [ -n "$f" ] && args+=(--frames "$f")
   [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
   g=$GEN; [[ " ${envargs[*]} " == *" FVTPU_PARALLEL=none "* ]] && g="env -u WORLD_SIZE -u NODE_RANK $PY -m fvtpu.cli generate"  # one process, one chip (a v5p chip holds any model)
-  step "gen-$tag" env "${envargs[@]}" bash -c "$g ${args[*]@Q} > $W/out/$tag.json"
+  # A rank that fails while the others wait in a collective hangs the job: cap it.
+  step "gen-$tag" timeout -k 60 ${GEN_TIMEOUT_S:-1800} env "${envargs[@]}" bash -c "$g ${args[*]@Q} > $W/out/$tag.json"
   up $W/out/$tag.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
   revisions; prune
