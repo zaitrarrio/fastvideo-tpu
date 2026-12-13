@@ -552,10 +552,13 @@ class LtxEngine(Engine):
                 call2 = dict(height=H, width=W, latents=v_up, audio_latents=a_in, noise_scale=STAGE2[0], sigmas=STAGE2,
                              num_inference_steps=len(STAGE2), generator=gen(), callback_on_step_end=cb,
                              output_type="latent" if r.get("decoder", "vae") != "vae" else "np", **common, **UNGUIDED)
-                if conds is not None:
+                c2 = conds
+                if conds is not None and os.environ.get("FVTPU_LTX_STAGE2_KEYFRAMES") == "0":
+                    c2 = [c for c in conds if c.index == 0] or None  # diagnosis: stage 2 without appended keyframes
+                if c2 is not None:
                     cp = self._condition_pipe()
                     cp.scheduler = self.pipe.scheduler
-                    out = cp(conditions=conds, **call2)
+                    out = cp(conditions=c2, **call2)
                 else:
                     out = self.pipe(**call2)
             else:
