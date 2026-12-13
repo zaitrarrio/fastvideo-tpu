@@ -32,15 +32,16 @@ finish() {  # record why, upload, delete this node (its service account may); th
 echo "alive $(date -u +%FT%TZ) $(hostname)" >$W/alive.txt; up $W/alive.txt $RUN/
 
 step system bash -c 'uname -a; nproc; free -g | head -2; df -h / | tail -1; ls /dev/vfio /dev/accel* 2>/dev/null'
-step apt bash -c 'apt-get update -qq && apt-get install -y -qq ffmpeg git >/dev/null'
+step apt bash -c 'apt-get update -qq && apt-get install -y -qq ffmpeg git google-perftools >/dev/null'
 step clone git clone --depth 1 --branch @REF@ @REPO@ src || finish "clone failed"
 step uv bash -c 'python3 -m pip install -q uv && python3 -m uv python install 3.13 && python3 -m uv venv -p 3.13 venv' || finish "python setup failed"
 step install bash -c "python3 -m uv pip install --python $W/venv/bin/python -e 'src[tpu,test]' --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu && python3 -m uv pip list --python $W/venv/bin/python | grep -iE '^(torch|torch.tpu|jax|jaxlib|libtpu|diffusers|transformers) '" || finish "install failed"
 PY=$W/venv/bin/python
-export HF_HOME=$W/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$W/convert PYTHONUNBUFFERED=1
+export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4 HF_HOME=$W/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$W/convert PYTHONUNBUFFERED=1
 step pytest $PY -m pytest -q src/tests -p no:warnings
 step checks bash -c "$PY src/scripts/tpu/checks.py | tee $W/checks.jsonl"
 up $W/checks.jsonl $RUN/
+grep -q '"check": "device", "ok": true' $W/checks.jsonl || finish "no TPU device: generations skipped"
 grep -q '"check": "splash", "ok": true' $W/checks.jsonl || { export FVTPU_SPLASH=0; echo "splash failed: generations use SDPA (FVTPU_SPLASH=0)" >>$LOG; }
 
 PROMPT="A red fox trots through fresh snow in a birch forest at dawn, soft golden light, the camera tracking beside it."

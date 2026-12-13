@@ -34,9 +34,13 @@ def tpu_available() -> bool:
         log.debug("torch_tpu unavailable: %s", e)
         return False
     try:
-        return bool(torch.tpu.is_available()) and torch.tpu.device_count() > 0  # type: ignore[attr-defined]
+        # torch >= 2.11: torch_tpu makes torch.tpu.{is_available, device_count,
+        # synchronize} internal (they raise for callers outside torch) and points
+        # to torch.accelerator.
+        acc = torch.accelerator.current_accelerator()
+        return acc is not None and acc.type == "tpu" and torch.accelerator.device_count() > 0
     except Exception as e:  # noqa: BLE001
-        log.debug("torch.tpu probe failed: %s", e)
+        log.warning("TPU probe failed: %s", e)
         return False
 
 
@@ -45,7 +49,7 @@ def device() -> torch.device:
     if want == "tpu" or (want is None and tpu_available()):
         if not tpu_available():
             raise RuntimeError("FVTPU_DEVICE=tpu but torch_tpu sees no TPU (pip install torch_tpu on a TPU VM)")
-        return torch.device("tpu", local_rank())
+        return torch.device("tpu")  # one device per process: under torchrun each rank sees only its own chip
     return torch.device("cpu")
 
 
@@ -65,7 +69,7 @@ def default_dtype(dev: torch.device) -> torch.dtype:
 def sync(dev: torch.device) -> None:
     """Materialization point: TorchTPU defers eager ops until a host read."""
     if is_tpu(dev):
-        torch.tpu.synchronize()  # type: ignore[attr-defined]
+        torch.accelerator.synchronize()
 
 
 def compile_module(module: torch.nn.Module, dev: torch.device, *, enabled: bool | None = None) -> torch.nn.Module:
@@ -217,8 +221,7 @@ def describe() -> dict:
             import torch_tpu  # noqa: F401
 
             info["torch_tpu"] = getattr(torch_tpu, "__version__", None) or _dist_version("torch_tpu")
-            info["chips"] = torch.tpu.device_count()  # type: ignore[attr-defined]
-            info["tpu"] = torch.tpu.get_device_name()  # type: ignore[attr-defined]
+            info["chips"] = torch.accelerator.device_count()
         except Exception as e:  # noqa: BLE001
             info["tpu_error"] = str(e)
     return info

@@ -67,7 +67,7 @@ def device_check():
     y = (x * 2 + 1).cpu()
     n = torch.accelerator.device_count() if hasattr(torch, "accelerator") else None
     report("device", dev.type == "tpu" and torch.equal(y, torch.arange(8.0) * 2 + 1),
-           device=str(dev), torch=torch.__version__, torch_tpu=getattr(torch_tpu, "__version__", "?"), device_count=n)
+           device=str(dev), torch=torch.__version__, torch_tpu=runtime._dist_version("torch_tpu"), device_count=n)
 
 
 @check("splash")
