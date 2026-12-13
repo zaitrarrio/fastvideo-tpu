@@ -13,9 +13,12 @@ Every FastVideo Studio model by id, as `catalog/recipes.json` runs it on TPU.
     `longlive-1.3b`, `longlive-rs-1.0`.
 - `longlive2-rs` does not fit one v6e chip: its K/V cache is ~52 GB at
   1280×704 (a v5p chip, or the cache sharded across chips).
-- `h3-turbo4` ran on a v6e-8 (FSDP over eight chips): 124 frames at 832×480
-  with audio, 29.2 s warm, clean (`docs/runs/2026-12-13-v6e8-h3`). The other
-  h3 workflows have not run on a TPU.
+- Every h3 model except `regen-2k` (refused) ran on a v6e-8 (FSDP over
+  eight chips), each task it offers: 124 frames at 832×480 with audio, clean
+  (`docs/runs/2026-12-13-v6e8-h3`; few-step models 19-75 s warm, `h3` /
+  `h3-cfg` ~215 s, `h3` ref2v and `h3-ref2v-max` ~355 s). Switching a
+  loaded model between t2v / fl2v and ref2v reloads the transformer (the two
+  partitions do not fit HBM together).
 - All six ltx models ran on a v6e-8, every task they offer (t2v, i2v,
   fl2v, a2v, ref2v), clean (`docs/runs/2026-12-13-v6e8-ltx`; `ltx25-rs`
   14.0 s warm with Gemma sharded, the distilled two-stage models 17-20 s,

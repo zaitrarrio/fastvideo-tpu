@@ -56,10 +56,13 @@ file.
 ## TPU runs and claims
 
 - Ten wan / causal models have run on one v6e chip on real weights
-  (`docs/runs/2026-12-13-*`); `h3-turbo4` has run on a v6e-8 (FSDP over
-  eight chips, `docs/runs/2026-12-13-v6e8-h3`), and all six ltx models,
-  every task, on a v6e-8 (`docs/runs/2026-12-13-v6e8-ltx`); the other h3
-  models have not.
+  (`docs/runs/2026-12-13-*`); every h3 model but `regen-2k`
+  (refused) and all six ltx models, every task, on a v6e-8 (FSDP over eight
+  chips; `docs/runs/2026-12-13-v6e8-h3`, `docs/runs/2026-12-13-v6e8-ltx`).
+- H3 on FSDP: a workflow needing an unloaded transformer partition evicts
+  the loaded pipelines (two 66 GB transformers do not fit); odd-dtype
+  submodules (Trim's float16 factors) are FSDP units of their own; PDD heads
+  are copied into DTensors with `_copy_into`.
 - LTX conditions (first frame, appended keyframes) stay clean under the
   ancestral sampler: the scheduler gets the condition pipeline's mask
   (`capture_condition_mask`); without it fl2v's last frames melt.

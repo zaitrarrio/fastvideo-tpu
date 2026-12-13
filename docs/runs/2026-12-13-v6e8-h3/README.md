@@ -66,7 +66,7 @@ the same process.
 | `h3-ref2v-max` | ref2v | 405.7 s | 355.3 s |
 | `fasth3-omni` | ref2v | 176.2 s | 75.2 s |
 | `pika-flex` | fl2v | 419.0 s | 42.3 s |
-| `pika-flex` | ref2v | in progress (`h3g`) | |
+| `pika-flex` | ref2v | 1067.3 s | 42.9 s |
 
 - Every clip is clean (frame strips at frames 0, 40, 80, 123): the fox in
   snow between birches; the image- and reference-conditioned ones in the

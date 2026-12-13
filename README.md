@@ -25,13 +25,14 @@ What each model runs, and where it differs from the GPU build, is in
 **Status:** everything is tested on the CPU with tiny random-weight models
 (`pytest`). Ten wan / causal models have run on one Cloud TPU v6e chip on
 real weights with clean clips (`docs/runs/2026-12-13-*`; for example FastWan
-1.3B, 81 frames at 832×480, in 4.3 s warm). H3 Turbo (`h3-turbo4`) has run
-on a v6e-8 with FSDP over eight chips: 124 frames at 832×480 with audio in
-29 s warm (`docs/runs/2026-12-13-v6e8-h3`), and all six LTX-2.5 models on a
+1.3B, 81 frames at 832×480, in 4.3 s warm). Every H3 model but
+`regen-2k` (refused on TPU) has run on a v6e-8 with FSDP over eight chips,
+each task it offers: 124 frames at 832×480 with audio in 19-75 s warm for
+the few-step models, ~215 s for full-step H3 and 355 s for its ref2v
+(`docs/runs/2026-12-13-v6e8-h3`), and all six LTX-2.5 models on a
 v6e-8, every task they offer (`ltx25-rs` 121 frames at 832×480 with audio in
 14 s warm; fl2v, i2v, a2v and ref2v around 17-33 s warm,
-`docs/runs/2026-12-13-v6e8-ltx`). The other H3 workflows have not all run
-on a TPU yet. Per-model status is in
+`docs/runs/2026-12-13-v6e8-ltx`). Per-model status is in
 [`docs/models.md`](docs/models.md); `docs/runbook.md` describes a TPU round,
 which costs money.
 
