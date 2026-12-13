@@ -21,13 +21,21 @@ step() {  # step NAME CMD...: run, time, log, upload the log
   up $LOG $W/steps.txt $RUN/
   return $rc
 }
+finish() {  # record why, upload, delete this node (its service account may); the deadline is the backstop
+  echo "$1 $(date -u +%FT%TZ)" >$W/done.txt; up $W/done.txt $LOG $RUN/
+  local MD=http://metadata.google.internal/computeMetadata/v1 NAME ZONE
+  NAME=$(curl -sf -H 'Metadata-Flavor: Google' $MD/instance/attributes/fvtpu-node || true)
+  ZONE=$(curl -sf -H 'Metadata-Flavor: Google' $MD/instance/attributes/fvtpu-zone || true)
+  [ -n "$NAME" ] && gcloud compute tpus tpu-vm delete "$NAME" --zone "$ZONE" --quiet --async >>$LOG 2>&1; up $LOG $RUN/
+  exit 0
+}
 echo "alive $(date -u +%FT%TZ) $(hostname)" >$W/alive.txt; up $W/alive.txt $RUN/
 
 step system bash -c 'uname -a; nproc; free -g | head -2; df -h / | tail -1; ls /dev/vfio /dev/accel* 2>/dev/null'
 step apt bash -c 'apt-get update -qq && apt-get install -y -qq ffmpeg git >/dev/null'
-step clone git clone --depth 1 --branch @REF@ @REPO@ src
-step uv bash -c 'python3 -m pip install -q uv && python3 -m uv python install 3.13 && python3 -m uv venv -p 3.13 venv'
-step install bash -c 'VIRTUAL_ENV=venv python3 -m uv pip install -e "src[tpu,test]" --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu && VIRTUAL_ENV=venv python3 -m uv pip list | grep -iE "^(torch|torch.tpu|jax|jaxlib|libtpu|diffusers|transformers) "'
+step clone git clone --depth 1 --branch @REF@ @REPO@ src || finish "clone failed"
+step uv bash -c 'python3 -m pip install -q uv && python3 -m uv python install 3.13 && python3 -m uv venv -p 3.13 venv' || finish "python setup failed"
+step install bash -c "python3 -m uv pip install --python $W/venv/bin/python -e 'src[tpu,test]' --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu && python3 -m uv pip list --python $W/venv/bin/python | grep -iE '^(torch|torch.tpu|jax|jaxlib|libtpu|diffusers|transformers) '" || finish "install failed"
 PY=$W/venv/bin/python
 export HF_HOME=$W/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$W/convert PYTHONUNBUFFERED=1
 step pytest $PY -m pytest -q src/tests -p no:warnings
@@ -45,10 +53,4 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH]]
   up $W/out/$m.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*$m*" -exec gcloud storage cp -q {} $RUN/out/$m/ \; 2>/dev/null
 done
-date -u +%FT%TZ >$W/done.txt; up $W/done.txt $LOG $RUN/
-
-# Delete this node (its service account may delete TPU nodes); the deadline is the backstop.
-MD=http://metadata.google.internal/computeMetadata/v1
-NAME=$(curl -sf -H 'Metadata-Flavor: Google' $MD/instance/attributes/fvtpu-node || true)
-ZONE=$(curl -sf -H 'Metadata-Flavor: Google' $MD/instance/attributes/fvtpu-zone || true)
-[ -n "$NAME" ] && gcloud compute tpus tpu-vm delete "$NAME" --zone "$ZONE" --quiet --async >>$LOG 2>&1; up $LOG $RUN/
+finish "round complete"
