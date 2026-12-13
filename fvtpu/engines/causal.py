@@ -132,6 +132,7 @@ class CausalEngine(Engine):
         causal.keep_host_rope(p.transformer)  # the f64 RoPE stays on the host; tables are built there
         p.text_encoder.to(self.dev)
         p.vae.to(self.dev)
+        runtime.vae_tiling(p.vae, self.dev)
         runtime.place(p.transformer, self.dev)
         self.loaded = True
 

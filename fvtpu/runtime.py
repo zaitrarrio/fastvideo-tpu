@@ -170,6 +170,14 @@ def enable_context_parallel(model: torch.nn.Module) -> bool:
     return True
 
 
+def vae_tiling(vae, dev: torch.device) -> None:
+    """Spatial tiling for a diffusers VAE's decode on TPU (`FVTPU_VAE_TILING=0`
+    turns it off): the Wan 2.2 VAE's one-shot f32 decode at 1280×704×121 ran a
+    v6e chip (32 GB) out of HBM (docs/runs/2026-12-13-v6e1-round3)."""
+    if dev.type == "tpu" and os.environ.get("FVTPU_VAE_TILING", "1") != "0" and hasattr(vae, "enable_tiling"):
+        vae.enable_tiling()
+
+
 def place(model: torch.nn.Module, dev: torch.device, parallel: Parallel | None = None) -> torch.nn.Module:
     """Move (and shard) a model loaded with `torch_dtype=`: no dtype cast here,
     so the modules diffusers keeps in f32 (`_keep_in_fp32_modules`: RoPE, time

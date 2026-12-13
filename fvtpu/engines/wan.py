@@ -100,6 +100,7 @@ class WanEngine(Engine):
         p = self.pipe
         p.text_encoder.to(self.dev)
         p.vae.to(self.dev)
+        runtime.vae_tiling(p.vae, self.dev)
         runtime.place(p.transformer, self.dev)
         runtime.compile_module(p.transformer, self.dev)
 
