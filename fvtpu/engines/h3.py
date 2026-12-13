@@ -218,7 +218,9 @@ def _tae_decode_cls():
             block_state = self.get_block_state(state)
             tae = self._tae_fn()
             z = block_state.latents.to(next(tae.parameters()).dtype)
-            frames = tae.decode_video(z.transpose(1, 2), parallel=True, show_progress_bar=False)
+            from ..tae import decode_video
+
+            frames = decode_video(tae, z.transpose(1, 2))
             video = frames.transpose(1, 2).float().clamp(0, 1)
             block_state.videos = components.video_processor.postprocess_video(video, output_type=block_state.output_type)
             self.set_block_state(state, block_state)

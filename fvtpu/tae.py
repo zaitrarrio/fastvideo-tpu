@@ -15,7 +15,10 @@ from types import SimpleNamespace
 
 import torch
 
-from .third_party.taehv import TAEHV
+from .third_party.taehv import TAEHV, MemBlock, TPool
+from .third_party import taehv as _taehv
+
+_MEM = tuple(c for c in (MemBlock, getattr(_taehv, "SuperMemBlock", None), getattr(_taehv, "WideMemBlock", None)) if c is not None)
 
 # Studio file -> raw GitHub URL at the commit fastvideo-rs pins (weights-manifest.tsv), with its SHA-256.
 TAE_FILES = {
@@ -29,6 +32,54 @@ TAE_FILES = {
 def tae_source(name: str) -> dict:
     url, sha = TAE_FILES[name]
     return {"url": url, "sha256": sha}
+
+
+def apply_chunked(model: torch.nn.Sequential, x: torch.Tensor, chunk: int) -> torch.Tensor:
+    """taehv's time-parallel pass, `chunk` input frames at a time: each memory
+    block's last input frame is carried into the next chunk, so the output is
+    the one-shot parallel pass's exactly, with activations bounded by the chunk
+    (the whole clip at once ran a v6e chip out of HBM at 832×480×81). Decoders
+    only (no TPool)."""
+    n, t = x.shape[:2]
+    mem: dict[int, torch.Tensor] = {}
+    outs = []
+    for s in range(0, t, chunk):
+        xc = x[:, s:s + chunk]
+        h = xc.reshape(n * xc.shape[1], *xc.shape[2:])
+        for i, b in enumerate(model):
+            if isinstance(b, TPool):
+                raise ValueError("apply_chunked takes decoders only")
+            if isinstance(b, _MEM):
+                hv = h.view(n, h.shape[0] // n, *h.shape[1:])
+                prev = mem.get(i)
+                if prev is None:
+                    prev = torch.zeros_like(hv[:, :1])
+                m = torch.cat([prev, hv[:, :-1]], 1).reshape(h.shape)
+                mem[i] = hv[:, -1:]
+                h = b(h, m)
+            else:
+                h = b(h)
+        outs.append(h.view(n, h.shape[0] // n, *h.shape[1:]))
+    return torch.cat(outs, 1)
+
+
+def decode_video(tae: TAEHV, x: torch.Tensor, chunk: int | None = None) -> torch.Tensor:
+    """`TAEHV.decode_video(x, parallel=True)` in time chunks (`FVTPU_TAE_CHUNK`
+    latent frames, default 4): NTCHW latents -> NTCHW frames in [0, 1]."""
+    import os
+
+    import torch.nn.functional as F
+
+    chunk = chunk or int(os.environ.get("FVTPU_TAE_CHUNK", "4"))
+    y = apply_chunked(tae.decoder, x, chunk)
+    if "taeh3" in tae.arch_name:  # taehv.py _decode_h3_video
+        cf = 5 * tae.t_upscale
+        y = F.pad(y, (0, 0, 0, 0, 0, 0, 0, -y.shape[1] % cf))
+        y = y.unflatten(1, (-1, cf))[:, :, tae.frames_to_trim:].flatten(1, 2)
+        return tae.postprocess_output_frames(y[:, :-3 * tae.t_upscale])
+    if "taecvx" in tae.arch_name:
+        raise ValueError("taecvx is not used here")
+    return tae.postprocess_output_frames(y)[:, tae.frames_to_trim:]
 
 
 def load_tae(path: str | Path | None, arch: str, dev: torch.device, dtype: torch.dtype) -> TAEHV:
@@ -65,6 +116,6 @@ class TaeVae(torch.nn.Module):
     @torch.no_grad()
     def decode(self, z: torch.Tensor, return_dict: bool = True, **_):
         # [B, C, T, H, W] -> TAEHV's NTCHW, frames in [0, 1] -> [-1, 1] NCTHW.
-        frames = self.tae.decode_video(z.to(self.dtype).transpose(1, 2), parallel=True, show_progress_bar=False)
+        frames = decode_video(self.tae, z.to(self.dtype).transpose(1, 2))
         out = (frames.transpose(1, 2) * 2.0 - 1.0).to(z.dtype)
         return SimpleNamespace(sample=out) if return_dict else (out,)

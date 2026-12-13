@@ -393,7 +393,9 @@ class LtxEngine(Engine):
         mean = vae.latents_mean.view(1, -1, 1, 1, 1).to(lat5)
         std = vae.latents_std.view(1, -1, 1, 1, 1).to(lat5)
         z = (lat5 - mean) * vae.config.scaling_factor / std  # the DiT's normalised space
-        rgb = self.tae.decode_video(z.transpose(1, 2).to(self.dtype), parallel=True, show_progress_bar=False)
+        from ..tae import decode_video
+
+        rgb = decode_video(self.tae, z.transpose(1, 2).to(self.dtype))
         return to_uint8_frames(rgb[0].float().cpu())
 
     def _decode_audio(self, a4: torch.Tensor) -> np.ndarray:
