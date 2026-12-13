@@ -13,9 +13,12 @@ Every FastVideo Studio model by id, as `catalog/recipes.json` runs it on TPU.
     `longlive-1.3b`, `longlive-rs-1.0`.
 - `longlive2-rs` does not fit one v6e chip: its K/V cache is ~52 GB at
   1280×704 (a v5p chip, or the cache sharded across chips).
-- The ltx and h3 engines have not run on a TPU yet (multi-chip, FSDP):
-  `Lightricks/LTX-2.5-Diffusers` is gated (the VM needs a Hub token,
-  `vm.py --hf-token-file`).
+- `h3-turbo4` ran on a v6e-8 (FSDP over eight chips): 124 frames at 832×480
+  with audio, 29.2 s warm, clean (`docs/runs/2026-12-13-v6e8-h3`). The other
+  h3 workflows have not run on a TPU.
+- The ltx engine has not run on a TPU yet. `Lightricks/LTX-2.5-Diffusers` is
+  gated: rounds read it from a GCS mirror (`scripts/tpu/mirror.py`,
+  `vm.py --mirror`), SHA-256 checked against the Hub's LFS ids.
 - Peak HBM has not been read on any run.
 
 Revisions:
