@@ -189,17 +189,34 @@ def lora_alpha(path: Path) -> float | None:
     return None
 
 
+def empty_params():
+    """Parameters on `meta` (filled by `load_state_dict(assign=True)`), buffers
+    real: a model's computed, non-persistent buffers (Wan / H3 RoPE tables) are
+    not in any checkpoint, and under `torch.device("meta")` they stayed meta."""
+    from accelerate import init_empty_weights
+
+    return init_empty_weights(include_buffers=False)
+
+
+def assert_materialized(model: torch.nn.Module) -> torch.nn.Module:
+    left = [n for n, t in list(model.named_parameters()) + list(model.named_buffers()) if t.is_meta]
+    if left:
+        raise RuntimeError(f"tensors left on meta after loading: {left[:6]}")
+    return model
+
+
 def build_transformer(config_dir: str | Path, state: dict[str, torch.Tensor], dtype: torch.dtype, loras: list[tuple[dict, float, float | None]] = ()):
     """A `WanTransformer3DModel` from the base repo's `transformer/config.json`
     and a converted state, LoRAs merged after loading (in f32 when the state is f32)."""
     from diffusers import WanTransformer3DModel
 
     cfg = WanTransformer3DModel.load_config(str(config_dir))
-    with torch.device("meta"):
+    with empty_params():
         model = WanTransformer3DModel.from_config(cfg)
     missing, unexpected = model.load_state_dict(state, strict=False, assign=True)
     if missing or unexpected:
         raise KeyError(f"checkpoint does not match the architecture: missing {missing[:6]}, unexpected {unexpected[:6]}")
+    assert_materialized(model)
     model = model.float() if loras else model
     for sd, w, alpha in loras:
         merge_lora(model, lora_pairs(sd), w, alpha)

@@ -182,6 +182,7 @@ def test_taeh3_replaces_the_video_decode(monkeypatch):
 
     fake = _FakeTae()
     monkeypatch.setattr(tae_mod, "load_tae", lambda *a, **k: fake)
+    monkeypatch.setattr(tae_mod, "decode_video", lambda t, x, chunk=None: t.decode_video(x))
     c, e = _engine({"pipeline": "minimax", "schedule": {"type": "uniform", "points": 2}, "decoder": "taeh3", "synthetic": True})
     r = e.generate(_job(c), Progress("h3", "x"))
     assert fake.seen is not None and fake.seen.shape[2] == 4  # NTCHW, the tiny model's 4 latent channels

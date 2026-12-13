@@ -218,9 +218,9 @@ def _tae_decode_cls():
             block_state = self.get_block_state(state)
             tae = self._tae_fn()
             z = block_state.latents.to(next(tae.parameters()).dtype)
-            from ..tae import decode_video
+            from .. import tae as tae_mod
 
-            frames = decode_video(tae, z.transpose(1, 2))
+            frames = tae_mod.decode_video(tae, z.transpose(1, 2))
             video = frames.transpose(1, 2).float().clamp(0, 1)
             block_state.videos = components.video_processor.postprocess_video(video, output_type=block_state.output_type)
             self.set_block_state(state, block_state)
@@ -348,14 +348,16 @@ def omni_load(path, config: dict, dtype: torch.dtype):
     wide = {"video": (sd.pop("proj_out.weight"), sd.pop("proj_out.bias")), "audio": (sd.pop("audio_proj_out.weight"), sd.pop("audio_proj_out.bias"))}
     sd = {k: v for k, v in sd.items() if "to_gate_compress" not in k}
     steps = int(config.get("pdd_steps", 32))
-    with torch.device("meta"):
+    from ..convert import assert_materialized, empty_params
+
+    with empty_params():
         model = MiniMaxH3Transformer3DModel(**cfg)
     sd["proj_out.weight"] = wide["video"][0][: wide["video"][0].shape[0] // steps].clone()
     sd["proj_out.bias"] = wide["video"][1][: wide["video"][1].shape[0] // steps].clone()
     sd["audio_proj_out.weight"] = wide["audio"][0][: wide["audio"][0].shape[0] // steps].clone()
     sd["audio_proj_out.bias"] = wide["audio"][1][: wide["audio"][1].shape[0] // steps].clone()
     model.load_state_dict(sd, strict=True, assign=True)
-    return _cast_keep_fp32(model, dtype), wide
+    return _cast_keep_fp32(assert_materialized(model), dtype), wide
 
 
 def _cast_keep_fp32(model, dtype):
@@ -488,14 +490,16 @@ class H3Engine(Engine):
                 from safetensors.torch import load_file
 
                 cfg = MiniMaxH3Transformer3DModel.load_config(str(sub))
-                with torch.device("meta"):
+                from ..convert import assert_materialized, empty_params
+
+                with empty_params():
                     model = MiniMaxH3Transformer3DModel.from_config(cfg)
                 sd = {}
                 for f in sorted(sub.glob("*.safetensors")):
                     sd.update(load_file(str(f)))
                 sd = {k: v for k, v in sd.items() if "to_gate_compress" not in k}  # VSA gates: dense here
                 model.load_state_dict(sd, strict=True, assign=True)
-                out[t.get("component", "transformer")] = _cast_keep_fp32(model, self.dtype)
+                out[t.get("component", "transformer")] = _cast_keep_fp32(assert_materialized(model), self.dtype)
         tl = r.get("text_layers")
         if tl:
             from transformers import AutoConfig, Qwen3VLForConditionalGeneration

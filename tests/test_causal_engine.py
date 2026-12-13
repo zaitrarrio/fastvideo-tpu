@@ -119,6 +119,13 @@ def test_release_checkpoint_converts_and_merges_lora(tmp_path):
     model = convert.build_transformer(cfg_dir, st, torch.float32)
     for k, v in ref.state_dict().items():
         assert torch.equal(model.state_dict()[k], v), k
+    # Computed buffers (RoPE tables) are real, not left on meta, and the model runs.
+    assert not any(t.is_meta for t in model.buffers())
+    for (n, b1), (_, b2) in zip(model.named_buffers(), ref.named_buffers()):
+        assert torch.equal(b1, b2), n
+    from fvtpu import causal
+
+    causal.keep_host_rope(model)
     # LoRA in PEFT names over original Wan modules: W += (alpha / r) · B @ A.
     a = torch.randn(4, 24)
     b = torch.randn(24, 4)
