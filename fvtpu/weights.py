@@ -47,7 +47,7 @@ def resolve(src: Source | dict | str, *, download: bool = True) -> Path:
         name = src.url.rsplit("/", 1)[-1]
         if root and (root / "files" / name).is_file():
             return root / "files" / name
-        return _fetch_url(src, name)
+        return _rank0_first(lambda: _fetch_url(src, name))
     if root:
         p = root / src.repo.replace("/", "--")
         if p.is_dir():
@@ -101,7 +101,7 @@ def _fetch_url(src: Source, name: str) -> Path:
     dest = cache / name
     if dest.is_file():
         return dest
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp = dest.with_suffix(f"{dest.suffix}.{os.getpid()}.part")
     h = hashlib.sha256()
     with urllib.request.urlopen(src.url, timeout=300) as r, open(tmp, "wb") as f:  # noqa: S310 - recipe URLs are https
         while chunk := r.read(1 << 20):
