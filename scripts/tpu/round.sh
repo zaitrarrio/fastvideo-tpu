@@ -45,6 +45,9 @@ up $W/checks.jsonl $RUN/
 grep -q '"check": "device", "ok": true' $W/checks.jsonl || finish "no TPU device: generations skipped"
 grep -q '"check": "splash", "ok": true' $W/checks.jsonl || { export FVTPU_SPLASH=0; echo "splash failed: generations use SDPA (FVTPU_SPLASH=0)" >>$LOG; }
 
+CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] || CHIPS=1
+GEN="$PY -m fvtpu.cli generate"; [ "$CHIPS" -gt 1 ] && GEN="$W/venv/bin/torchrun --nproc-per-node $CHIPS -m fvtpu.cli generate"  # one process per chip
+echo "chips: $CHIPS ($GEN)" >>$LOG
 PROMPT="A red fox trots through fresh snow in a birch forest at dawn, soft golden light, the camera tracking beside it."
 for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   IFS=: read -r m f wh envs <<<"$spec"
@@ -53,7 +56,7 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$tag")
   [ -n "$f" ] && args+=(--frames "$f")
   [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
-  step "gen-$tag" env "${envargs[@]}" bash -c "$PY -m fvtpu.cli generate ${args[*]@Q} > $W/out/$tag.json"
+  step "gen-$tag" env "${envargs[@]}" bash -c "$GEN ${args[*]@Q} > $W/out/$tag.json"
   up $W/out/$tag.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
 done

@@ -13,9 +13,9 @@ apt-get update -qq && apt-get install -y -qq ffmpeg git python3-venv google-perf
 install -d -o root /opt/fvtpu
 cd /opt/fvtpu
 [ -d src ] || git clone --depth 1 --branch @REF@ @REPO@ src
-python3 -m venv venv
-./venv/bin/pip install -q --upgrade pip
-./venv/bin/pip install -q -e "src[tpu]" --extra-index-url https://download.pytorch.org/whl/cpu
+# The image's Python 3.10 cannot install diffusers 0.43.0: a uv-managed 3.13.
+[ -x venv/bin/python ] || { python3 -m pip install -q uv && python3 -m uv python install 3.13 && python3 -m uv venv -p 3.13 venv; }
+python3 -m uv pip install -q --python /opt/fvtpu/venv/bin/python -e "src[tpu]" --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu
 
 MD=http://metadata.google.internal/computeMetadata/v1/instance/attributes
 TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/fvtpu-token" || true)
