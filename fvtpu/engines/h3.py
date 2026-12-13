@@ -647,11 +647,19 @@ class H3Engine(Engine):
     # -- jobs --------------------------------------------------------------
 
     def _references(self, job: Job):
-        from diffusers.modular_pipelines.minimax_h3.references import (
-            MiniMaxH3AudioReference,
-            MiniMaxH3ImageReference,
-            MiniMaxH3VideoReference,
-        )
+        # Pika's blocks refuse MiniMax-H3's reference classes (same fields, own types).
+        if self.recipe.get("pipeline") == "pika":
+            from diffusers.modular_pipelines.pika_h3_flex.references import (
+                PikaH3FlexAudioReference as MiniMaxH3AudioReference,
+                PikaH3FlexImageReference as MiniMaxH3ImageReference,
+                PikaH3FlexVideoReference as MiniMaxH3VideoReference,
+            )
+        else:
+            from diffusers.modular_pipelines.minimax_h3.references import (
+                MiniMaxH3AudioReference,
+                MiniMaxH3ImageReference,
+                MiniMaxH3VideoReference,
+            )
 
         out = []
         for ref in job.inputs.get("references") or []:

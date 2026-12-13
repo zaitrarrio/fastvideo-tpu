@@ -246,3 +246,19 @@ def test_trim_factors_stay_float16_through_the_cast():
     ln = tr.norm_out.linear
     temb = torch.randn(1, tr.adaln_basis.in_features, dtype=torch.bfloat16)
     assert ln(temb).dtype == torch.bfloat16
+
+
+def test_pika_references_use_pikas_classes(tmp_path):
+    """Pika's ref2va blocks refuse MiniMax-H3's reference classes."""
+    from PIL import Image
+    from diffusers.modular_pipelines.minimax_h3.references import MiniMaxH3ImageReference
+    from diffusers.modular_pipelines.pika_h3_flex.references import PikaH3FlexImageReference
+
+    f = tmp_path / "ref.png"
+    Image.new("RGB", (8, 8), (200, 20, 20)).save(f)
+    job = dataclasses.make_dataclass("J", [("inputs", dict)])({"references": [{"path": str(f)}]})
+    eng = h3.H3Engine.__new__(h3.H3Engine)
+    eng.recipe = {"pipeline": "pika"}
+    assert isinstance(eng._references(job)[0], PikaH3FlexImageReference)
+    eng.recipe = {"pipeline": "minimax"}
+    assert isinstance(eng._references(job)[0], MiniMaxH3ImageReference)
