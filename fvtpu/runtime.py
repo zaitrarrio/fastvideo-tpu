@@ -170,6 +170,13 @@ def enable_context_parallel(model: torch.nn.Module) -> bool:
     return True
 
 
+def text_device(dev: torch.device) -> torch.device:
+    """Where UMT5 lives: `FVTPU_TEXT_DEVICE=cpu` keeps it (11 GB in bf16) on the
+    host, which leaves a 32 GB v6e chip room for a 5B DiT with CFG; it runs once
+    per prompt."""
+    return torch.device("cpu") if os.environ.get("FVTPU_TEXT_DEVICE", "") == "cpu" else dev
+
+
 def vae_tiling(vae, dev: torch.device) -> None:
     """Spatial tiling for a diffusers VAE's decode on TPU (`FVTPU_VAE_TILING=0`
     turns it off): the Wan 2.2 VAE's one-shot f32 decode at 1280×704×121 ran a
