@@ -234,3 +234,15 @@ def test_pdd_head_copy_into_a_sharded_parameter(tmp_path):
     finally:
         if own:
             dist.destroy_process_group()
+
+
+def test_trim_factors_stay_float16_through_the_cast():
+    """Every Trim factor keeps float16 after the bf16 cast, norm_out's
+    included (its name has no "adaln"), and a forward runs."""
+    tr = h3._cast_keep_fp32(h3.make_trim_transformer(TINY_TRANSFORMER, 4), torch.bfloat16)
+    assert tr.norm_out.linear.proj.weight.dtype == torch.float16
+    assert tr.transformer_blocks[0].adaln_proj.linear.proj.weight.dtype == torch.float16
+    assert tr.adaln_basis.weight.dtype == torch.float16
+    ln = tr.norm_out.linear
+    temb = torch.randn(1, tr.adaln_basis.in_features, dtype=torch.bfloat16)
+    assert ln(temb).dtype == torch.bfloat16

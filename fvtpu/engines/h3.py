@@ -377,8 +377,8 @@ def omni_load(path, config: dict, dtype: torch.dtype):
 def _cast_keep_fp32(model, dtype):
     keep = getattr(model, "_keep_in_fp32_modules", None) or []
     for name, p in model.named_parameters():
-        if p.dtype == torch.float16 and "adaln" in name:
-            continue  # Trim's factors stay float16
+        if p.dtype == torch.float16:
+            continue  # Trim's factors stay float16 (norm_out's too, whose name has no "adaln")
         p.data = p.data.float() if any(k in name.split(".") for k in keep) else p.data.to(dtype)
     return model.eval().requires_grad_(False)
 
