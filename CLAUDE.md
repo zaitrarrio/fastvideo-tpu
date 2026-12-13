@@ -35,7 +35,8 @@ State and invariants only; the reasoning is in `docs/design.md`.
 
 Listed per model in `docs/models.md`; change them only together with that
 file.
-- Dense splash attention instead of VSA / Sol / INT8 / FP8.
+- Dense attention (TorchTPU SDPA; splash with `FVTPU_SPLASH=1`) instead of
+  VSA / Sol / INT8 / FP8.
 - bf16 trees instead of MXFP8 / NVFP4 / INT8.
 - FastH3 Preview's dense-datafree adapter for the vsa-datafree ids.
 - H3 frames 124-345 (diffusers' 5-15 s check); 480×288 for 480×272.
@@ -54,7 +55,19 @@ file.
 
 ## TPU runs and claims
 
-- Nothing has run on a TPU or on real weights.
+- Ten wan / causal models have run on one v6e chip on real weights
+  (`docs/runs/2026-12-13-*`); every h3 model but `regen-2k`
+  (refused) and all six ltx models, every task, on a v6e-8 (FSDP over eight
+  chips; `docs/runs/2026-12-13-v6e8-h3`, `docs/runs/2026-12-13-v6e8-ltx`).
+- H3 on FSDP: a workflow needing an unloaded transformer partition evicts
+  the loaded pipelines (two 66 GB transformers do not fit); odd-dtype
+  submodules (Trim's float16 factors) are FSDP units of their own; PDD heads
+  are copied into DTensors with `_copy_into`.
+- LTX conditions (first frame, appended keyframes) stay clean under the
+  ancestral sampler: the scheduler gets the condition pipeline's mask
+  (`capture_condition_mask`); without it fl2v's last frames melt.
+- Engines generate under `no_grad` (the worker). Gemma: sharded on several
+  chips, streamed from the host on one (`text_device`).
 - TPU VMs cost money: create one only with the owner's approval, always with
   `--hours` (the deadline label + startup `shutdown`), and delete it when
   done (`vm.py delete` / `reap`).

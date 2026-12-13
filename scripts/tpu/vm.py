@@ -9,6 +9,7 @@ deadline, and the startup script powers the VM off at the deadline (a
 stopped TPU VM still holds its chips: run `reap` or `delete` too).
 
     vm.py create --project P --zone us-east5-b --type v6e-8 [--spot] [--hours 2]
+    vm.py create … --script round.sh --run gs://B/runs/X --models fastwan-1.3b … --service-account SA
     vm.py status --project P --zone Z
     vm.py delete --project P --zone Z --name fvtpu-…
     vm.py reap   --project P --zone Z
@@ -52,12 +53,14 @@ def call(method: str, url: str, body: dict | None = None) -> dict:
         raise SystemExit(f"{method} {url.split('?')[0]}: HTTP {e.code}: {e.read().decode(errors='replace')[:800]}") from None
 
 
-def startup_script(hours: float, ref: str, warm: str | None) -> str:
-    return (Path(__file__).with_name("startup.sh").read_text()
+def startup_script(hours: float, ref: str, warm: str | None, script: str = "startup.sh", run: str = "", models: str = "") -> str:
+    return (Path(__file__).with_name(script).read_text()
             .replace("@HOURS@", str(int(hours * 60)))
             .replace("@REF@", ref)
             .replace("@REPO@", REPO)
-            .replace("@WARM@", warm or ""))
+            .replace("@WARM@", warm or "")
+            .replace("@RUN@", run)
+            .replace("@MODELS@", models))
 
 
 def runtime_for(acc_type: str) -> str:
@@ -77,9 +80,23 @@ def create(a: argparse.Namespace) -> None:
         "runtimeVersion": a.runtime or runtime_for(a.type),
         "networkConfig": {"enableExternalIps": True},
         "labels": {"app": "fvtpu", "created": str(now), "deadline": str(now + int(a.hours * 3600))},
-        "metadata": {"startup-script": startup_script(a.hours, a.ref, a.warm)},
+        "metadata": {"startup-script": startup_script(a.hours, a.ref, a.warm, a.script, a.run or "", " ".join(a.models or [])),
+                     "fvtpu-node": name, "fvtpu-zone": a.zone},
         "schedulingConfig": {"spot": True} if a.spot else {},
     }
+    if a.mirror:
+        # Hub trees mirrored into GCS (scripts/tpu/mirror.py): round.sh copies them in, FVTPU_WEIGHTS reads them.
+        body["metadata"]["fvtpu-mirrors"] = " ".join(a.mirror)
+    if a.hf_token_file:
+        # Gated Hub repos (LTX-2.5): the VM reads it from metadata; never printed or put in a script.
+        tok = Path(a.hf_token_file).read_text().strip()
+        if not tok:
+            raise SystemExit("--hf-token-file is empty")
+        body["metadata"]["fvtpu-hf-token"] = tok
+    if a.script == "round.sh" and not (a.run and a.models):
+        raise SystemExit("round.sh needs --run gs://… and --models")
+    if a.service_account:
+        body["serviceAccount"] = {"email": a.service_account, "scope": ["https://www.googleapis.com/auth/cloud-platform"]}
     if a.disk_gb:
         body["dataDisks"] = []  # weights go to the boot disk's HF cache; attach a PD here for a persistent cache
     op = call("POST", f"{API}/projects/{a.project}/locations/{a.zone}/nodes?nodeId={name}", body)
@@ -130,6 +147,12 @@ def main() -> int:
             p.add_argument("--ref", default="main", help="git ref of fastvideo-tpu to install")
             p.add_argument("--warm", help="model id to load at boot")
             p.add_argument("--disk-gb", type=int, default=0)
+            p.add_argument("--script", default="startup.sh", choices=["startup.sh", "round.sh"], help="serve, or run a test round")
+            p.add_argument("--run", help="round.sh: gs:// folder for logs, timings and clips")
+            p.add_argument("--models", nargs="*", help="round.sh: MODEL[:FRAMES[:WxH[:VAR=V,…]]] …")
+            p.add_argument("--mirror", action="append", help="gs://…/<owner>--<name> written by mirror.py; repeatable (round.sh)")
+            p.add_argument("--hf-token-file", help="a file holding a Hugging Face token for gated repos (VM metadata fvtpu-hf-token)")
+            p.add_argument("--service-account", help="the VM's service account (round.sh uploads and deletes its node with it)")
         if cmd == "delete":
             p.add_argument("--name", required=True)
     a = ap.parse_args()

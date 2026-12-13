@@ -130,8 +130,9 @@ class CausalEngine(Engine):
             self.pipe = WanPipeline.from_pretrained(str(weights.resolve(self.recipe["base"])), transformer=tr, torch_dtype=self.dtype)
         p = self.pipe
         causal.keep_host_rope(p.transformer)  # the f64 RoPE stays on the host; tables are built there
-        p.text_encoder.to(self.dev)
+        p.text_encoder.to(runtime.text_device(self.dev))
         p.vae.to(self.dev)
+        runtime.vae_tiling(p.vae, self.dev)
         runtime.place(p.transformer, self.dev)
         self.loaded = True
 
@@ -153,7 +154,8 @@ class CausalEngine(Engine):
         return cfg
 
     def _encode(self, text: str) -> torch.Tensor:
-        pe, _ = self.pipe.encode_prompt(text, do_classifier_free_guidance=False, num_videos_per_prompt=1, max_sequence_length=512, device=self.dev, dtype=self.dtype)
+        pe, _ = self.pipe.encode_prompt(text, do_classifier_free_guidance=False, num_videos_per_prompt=1, max_sequence_length=512, device=runtime.text_device(self.dev), dtype=self.dtype)
+        pe = pe.to(self.dev)
         return pe
 
     def _decoder(self, job: Job):

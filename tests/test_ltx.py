@@ -161,3 +161,38 @@ def test_edits_refuse():
     c, e = _engine({}, tasks=("t2v", "extend"))
     with pytest.raises(JobError, match="not ported"):
         e.generate(_job(c, task="extend", inputs={"video": {"b64": ""}}), Progress("ltx", "x"))
+
+
+def test_split_rotary_matches_diffusers():
+    import torch
+    from diffusers.models.transformers.transformer_ltx2 import apply_split_rotary_emb as ref
+
+    from fvtpu.engines.ltx import split_rotary_emb
+
+    g = torch.Generator().manual_seed(0)
+    b, h, t, r = 1, 4, 6, 8
+    cos, sin = torch.randn(b, h, t, r, generator=g), torch.randn(b, h, t, r, generator=g)
+    x3 = torch.randn(b, t, h * 2 * r, generator=g).bfloat16()
+    assert torch.equal(split_rotary_emb(x3, (cos, sin)), ref(x3, (cos, sin)))
+    x4 = torch.randn(b, h, t, 2 * r, generator=g)
+    assert torch.allclose(split_rotary_emb(x4, (cos, sin)), ref(x4, (cos, sin)), atol=1e-6)
+
+
+def test_fl2v_ancestral_keeps_keyframe_tokens_clean():
+    """Stage 1's ancestral steps must not noise the appended last-frame tokens
+    (or the first-frame ones): the transformer is told they are clean."""
+    c, e = _engine({"two_stage": True}, tasks=("t2v", "i2v", "fl2v"))
+    seen = []
+    orig = e.patch.orig
+
+    def spy(*a, **k):
+        seen.append(k["hidden_states"].detach().clone())
+        return orig(*a, **k)
+
+    e.patch.orig = spy
+    e.generate(_job(c, task="fl2v", inputs={"first_image": _png((200, 20, 20)), "last_image": _png((20, 20, 200))}), Progress("ltx", "x"))
+    stage1 = seen[: len(ltx.DISTILLED)]
+    assert stage1[0].shape[1] == 3 * 2 * 2 + 2 * 2  # 3x2x2 base tokens + the last frame's 2x2 appended
+    for h in stage1[1:]:
+        torch.testing.assert_close(h[:, -1], stage1[0][:, -1], rtol=0, atol=1e-6)  # last keyframe token
+        torch.testing.assert_close(h[:, 0], stage1[0][:, 0], rtol=0, atol=1e-6)  # first-frame token

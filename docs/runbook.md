@@ -25,60 +25,64 @@ recipes match one for one.
 
 ## A TPU round (costs money: the owner approves each one)
 
-Nothing has run on a TPU yet. A first round should, in order:
+A round is one node running `scripts/tpu/round.sh` as its startup script: it
+installs, runs `pytest` and `scripts/tpu/checks.py`, generates each model
+twice in one process (the second run is the warm number), uploads the log,
+timings, clips and Hub revisions to GCS, and deletes its own node.
 
-1. **Create a VM** with a deadline:
+```sh
+scripts/tpu/vm.py create --project P --zone Z --type v6e-1 --hours 2 \
+  --ref <branch> --script round.sh --run gs://BUCKET/fastvideo-tpu/runs/<date>-<tag> \
+  --service-account SA --models fastwan-1.3b:81:832x480 wan22-ti2v-5b:49::FVTPU_TEXT_DEVICE=cpu
+```
 
-   ```sh
-   scripts/tpu/vm.py create --project P --zone Z --type v6e-8 --hours 2 --ref <branch>
-   ```
+- Models are `MODEL[:FRAMES[:WxH[:VAR=V,…]]]`; the environment field names the
+  outputs (`out/<model>-<var>-<value>.json`). `FVTPU_PARALLEL=none` there runs
+  the model in one process on a multi-chip node.
+- `--service-account`: the VM uploads to `--run` and deletes its node with
+  it. `--hours` labels the deadline and powers the VM off at it (`vm.py reap`
+  deletes nodes past it). Check that the node is gone after `done.txt`.
+- Gated Hub repos (LTX-2.5) need `--hf-token-file FILE`: the token goes into
+  VM metadata `fvtpu-hf-token`, never into the script or the log.
+- Record each round under `docs/runs/<date>-<what>/` (hardware, versions,
+  code commit, `revisions.txt`, timings) and update `docs/models.md`.
 
-   `--ref` defaults to `main`, which does not exist yet: pass the branch.
-   The node is labelled with its deadline. The startup script powers the VM
-   off at the deadline, and `vm.py reap` deletes nodes past it. Set the token
-   as VM metadata `fvtpu-token` (at least 24 characters): it is never written
-   into the script.
+What the 2026-12-13 rounds taught (`docs/runs/2026-12-13-*`):
 
-2. **Smoke-test TorchTPU:** `python -c "import torch, torch_tpu; print(torch.ones(2, device='tpu'))"`.
-   Then run `pytest` with `FVTPU_DEVICE=tpu` on the tiny models.
+- **Python:** the TPU VM image ships Python 3.10, which cannot install
+  diffusers 0.43.0: `round.sh` / `startup.sh` install a uv-managed 3.13.
+- **Device probe:** with torch ≥ 2.11, `torch.tpu.is_available()` /
+  `device_count()` are internal in torch_tpu 0.3.0: `runtime.py` uses
+  `torch.accelerator`. One device per process (`torch.device("tpu")`).
+- **Multi-chip:** torch_tpu's process group needs `TORCH_TPU_TOPOLOGY` and
+  `TORCH_TPU_SLICEBUILDER_ADDRESSES` in the environment before `torchrun`
+  spawns; `python -m torch.tpu.distributed` prints them without `export`, so
+  the scripts eval it under `set -a`.
+- **Attention:** TorchTPU's own SDPA beat the Pallas splash kernel on v6e
+  (FastWan 1.3B: 0.95 s a step against 1.47 s), so splash is opt-in
+  (`FVTPU_SPLASH=1`).
+- **HBM on a 32 GB v6e chip:** TAEHV decodes in time chunks
+  (`FVTPU_TAE_CHUNK`); the Wan VAE decodes in spatial tiles
+  (`FVTPU_VAE_TILING`); UMT5 can stay on the host (`FVTPU_TEXT_DEVICE=cpu`,
+  the recipe's `text_device`). LongLive 2.0's cache does not fit.
+- **Disk:** the boot disk is ~97 GB. `round.sh` drops the weight caches below
+  60 GB free and, on hosts with ≥ 600 GB RAM (a v6e-8 has 1.4 TB), keeps them
+  on a tmpfs. MiniMax-H3 is fetched component by component
+  (`weights.resolve_parts`): the repo is 355 GB, a T2VA job needs ~144 GB.
+  v2alpha1's `bootDiskConfig.diskSizeGb` was refused (INVALID_ARGUMENT).
+- **Capacity:** spot v6e-1 was preempted during setup; on-demand v6e had no
+  quota in us-east1-d / us-central1-b and no capacity at times in us-east5,
+  us-south1 and europe-west4. asia-northeast1-b gave v6e-1 and v6e-8.
 
-3. **Check splash attention** against SDPA on the device at the H3 / LTX
-   sequence lengths (37k-109k tokens), with `FVTPU_SPLASH=0` as the
-   reference.
+### Open questions
 
-4. **Run one small model on real weights per engine**, recording the commit of
-   every source used:
-   - `fastwan-1.3b` (wan)
-   - `self-forcing-1.3b` (causal)
-   - `ltx25-rs` at 832×480 (ltx)
-   - `h3-turbo4` at 832×480 (h3)
-
-   Then compare each clip with the GPU build's clip for the same seed and
-   prompt. They are not expected to be byte-identical (different kernels), but
-   they should show the same scene.
-
-5. **Record** the hardware, chip count, `torch_tpu` version, times and peak
-   HBM under `docs/runs/<date>-<what>/`, and fill in `docs/models.md`. No
-   speed claim goes anywhere without such a record.
-
-6. **Delete the node:**
-
-   ```sh
-   vm.py delete --project P --zone Z --name <node>
-   ```
-
-### Open questions for that round
-
-- `torch.compile(backend="tpu")` on the H3 / LTX DiTs:
-  - Do they compile in one graph?
-  - Do LTX's float64 position ids and the H3 RoPE tables retrace?
-- Does FSDP2 over TorchTPU (`FVTPU_PARALLEL=fsdp`) hold the 22B LTX and the
-  H3 DiTs on a v6e-8?
-- Does diffusers' Ulysses context parallelism (`cp`) work on the `tpu`
-  device?
-- Host RAM for the f32 LoRA merges: Wan 14B with LongLive-Plug, H3 adapters.
-- Gated repos: LTX IC-LoRA Ingredients. Some Hub trees may need terms
-  accepted first.
+- `torch.compile(backend="tpu")` on the H3 / LTX DiTs: one graph? Do LTX's
+  float64 position ids and the H3 RoPE tables retrace?
+- FSDP2 over TorchTPU (`FVTPU_PARALLEL=fsdp`) for the 22B LTX and the H3
+  DiTs on a v6e-8; diffusers' Ulysses context parallelism (`cp`) on `tpu`.
+- The tiled Wan 2.2 VAE decode is slow (33 s for 121 frames at 1280×704
+  against 5.3 s of denoising).
+- Peak HBM per model.
 
 ## Serving to the Studio
 

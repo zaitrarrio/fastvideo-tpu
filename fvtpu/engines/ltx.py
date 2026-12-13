@@ -33,6 +33,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import os
 import time
 
 import numpy as np
@@ -82,6 +83,36 @@ def center_crop(frames: np.ndarray, w: int, h: int) -> np.ndarray:
 # Schedulers
 
 
+def split_rotary_emb(x: torch.Tensor, freqs: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+    """diffusers' `apply_split_rotary_emb` without in-place updates of views and
+    with the head merge made contiguous: TorchTPU's compiler lowers the
+    original's final `reshape` of a transposed tensor as a `view` and fails."""
+    cos, sin = freqs
+    x_dtype = x.dtype
+    needs_reshape = False
+    if x.ndim != 4 and cos.ndim == 4:
+        b, h, t, _ = cos.shape
+        x = x.reshape(b, t, h, -1).swapaxes(1, 2)
+        needs_reshape = True
+    last = x.shape[-1]
+    if last % 2 != 0:
+        raise ValueError(f"Expected x.shape[-1] to be even for split rotary, got {last}.")
+    split_x = x.reshape(*x.shape[:-1], 2, last // 2).float()
+    first_x, second_x = split_x[..., :1, :], split_x[..., 1:, :]
+    cos_u, sin_u = cos.unsqueeze(-2), sin.unsqueeze(-2)
+    out = torch.cat([first_x * cos_u - sin_u * second_x, second_x * cos_u + sin_u * first_x], dim=-2)
+    out = out.reshape(*out.shape[:-2], last)
+    if needs_reshape:
+        out = out.swapaxes(1, 2).contiguous().reshape(b, t, -1)
+    return out.to(dtype=x_dtype)
+
+
+def install_rotary_patch() -> None:
+    from diffusers.models.transformers import transformer_ltx2
+
+    transformer_ltx2.apply_split_rotary_emb = split_rotary_emb
+
+
 def _scheduler_classes():
     from diffusers import FlowMatchEulerDiscreteScheduler
 
@@ -94,7 +125,8 @@ def _scheduler_classes():
             new = cls.__new__(cls)
             memo[id(self)] = new
             for k, v in self.__dict__.items():
-                new.__dict__[k] = copy.deepcopy(v, memo)
+                if k != "_mask":  # the video conditioning mask stays with the video scheduler
+                    new.__dict__[k] = copy.deepcopy(v, memo)
             if self.__dict__.get("freeze_copies"):
                 new.__dict__["freeze_copies"] = False
                 new.__dict__["frozen"] = True
@@ -121,6 +153,13 @@ def _scheduler_classes():
         def set_noise_generator(self, g, eta=1.0, s_noise=1.0):
             self._g, self._eta, self._sn = g, eta, s_noise
 
+        def set_condition_mask(self, mask):
+            """The condition pipeline's conditioning mask ([B, N, 1], 1 = clean
+            condition). ltx_core blends the condition back in after every step
+            (`post_process_latent`); without it the ancestral noise lands on the
+            first-frame / keyframe tokens the transformer is told are clean."""
+            self._mask = mask
+
         def step(self, model_output, timestep, sample, *a, return_dict=True, **kw):
             if self.step_index is None:
                 self._init_step_index(timestep)
@@ -139,11 +178,29 @@ def _scheduler_classes():
                 std = self._sn * torch.sqrt(torch.clamp(sn**2 - sd**2 * an**2 / ad**2, min=0))
                 eps = torch.randn(x.shape, generator=self._g, dtype=torch.float32, device="cpu").to(x.device)
                 out = (an / ad) * x + std * eps
+                m = self.__dict__.get("_mask")
+                if m is not None and m.shape[1] == out.shape[1]:
+                    m = m[: out.shape[0]].to(device=out.device, dtype=torch.float32)
+                    out = out * (1 - m) + x0 * m
             self._step_index += 1
             out = out.to(model_output.dtype)
             return (out,) if not return_dict else type("O", (), {"prev_sample": out})()
 
     return Euler, AncestralEuler
+
+
+def capture_condition_mask(cp) -> None:
+    """Hand the condition pipeline's conditioning mask (prepare_latents' second
+    output) to its scheduler, if the scheduler takes one."""
+    orig = cp.prepare_latents
+
+    def prepare_latents(*a, **k):
+        out = orig(*a, **k)
+        if hasattr(cp.scheduler, "set_condition_mask"):
+            cp.scheduler.set_condition_mask(out[1])
+        return out
+
+    cp.prepare_latents = prepare_latents
 
 
 # --------------------------------------------------------------------------
@@ -268,6 +325,7 @@ class LtxEngine(Engine):
         from diffusers import LTX2Pipeline
 
         attention.install()
+        install_rotary_patch()
         r = self.recipe
         if self.pipe is None:
             progress.set("staging", detail="fetching weights")
@@ -290,14 +348,32 @@ class LtxEngine(Engine):
         p = self.pipe
         Euler, _ = _scheduler_classes()
         p.scheduler = Euler.from_config(p.scheduler.config)
-        for name in ("text_encoder", "transformer"):
+        # Gemma 3 12B (24 GB): sharded over the chips ("tpu", the default on
+        # several chips: 0.7 s an encode on a v6e-8), streamed layer by layer
+        # from the host ("stream", the default on one chip: 6.6 s), or kept
+        # on the host ("cpu": ~130 s).
+        multi = runtime.is_tpu(self.dev) and runtime.world_size() > 1
+        mode = os.environ.get("FVTPU_TEXT_DEVICE") or r.get("text_device") or ("stream" if runtime.is_tpu(self.dev) and not multi else "tpu")
+        self.text_dev = torch.device("cpu") if mode == "cpu" else self.dev
+        if p.text_encoder is not None:
+            if mode == "cpu":
+                p.text_encoder.to("cpu")
+            elif mode == "stream":
+                runtime.stream_blocks(p.text_encoder, self.dev)
+            else:
+                runtime.place(p.text_encoder, self.dev)
+                runtime.sync_after_blocks(p.text_encoder, self.dev)
+        # The connectors are 6.3 GB in bf16: sharded like the DiT, not copied
+        # onto every chip.
+        for name in ("transformer", "connectors"):
             m = getattr(p, name, None)
             if m is not None:
                 runtime.place(m, self.dev)
-        for name in ("connectors", "vae", "audio_vae", "vocoder"):
+        for name in ("vae", "audio_vae", "vocoder"):
             m = getattr(p, name, None)
             if m is not None:
                 m.to(self.dev)
+        runtime.report_memory("ltx loaded", {n: getattr(p, n, None) for n in ("text_encoder", "transformer", "connectors", "vae", "audio_vae", "vocoder")})
         if self.upsampler is not None:
             from diffusers.pipelines.ltx2 import LTX2LatentUpsamplePipeline
 
@@ -354,7 +430,12 @@ class LtxEngine(Engine):
         from diffusers.pipelines.ltx2.utils import DEFAULT_NEGATIVE_PROMPT
 
         neg = (job.negative_prompt or DEFAULT_NEGATIVE_PROMPT) if cfg else None
-        pe, pm, ne, nm = self.pipe.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, device=self.dev)
+        tdev = getattr(self, "text_dev", self.dev)
+        pe, pm, ne, nm = self.pipe.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, device=tdev)
+        if tdev != self.dev:
+            pe, pm = pe.to(self.dev), pm.to(self.dev)
+            if cfg:
+                ne, nm = ne.to(self.dev), nm.to(self.dev)
         d = dict(prompt_embeds=pe, prompt_attention_mask=pm)
         if cfg:
             d.update(negative_prompt_embeds=ne, negative_prompt_attention_mask=nm)
@@ -393,7 +474,9 @@ class LtxEngine(Engine):
         mean = vae.latents_mean.view(1, -1, 1, 1, 1).to(lat5)
         std = vae.latents_std.view(1, -1, 1, 1, 1).to(lat5)
         z = (lat5 - mean) * vae.config.scaling_factor / std  # the DiT's normalised space
-        rgb = self.tae.decode_video(z.transpose(1, 2).to(self.dtype), parallel=True, show_progress_bar=False)
+        from ..tae import decode_video
+
+        rgb = decode_video(self.tae, z.transpose(1, 2).to(self.dtype))
         return to_uint8_frames(rgb[0].float().cpu())
 
     def _decode_audio(self, a4: torch.Tensor) -> np.ndarray:
@@ -417,6 +500,8 @@ class LtxEngine(Engine):
         progress.set("encoding")
         with timer.span("encode_s"):
             text = self._prompt(job, cfg=bool(guided))
+        runtime.release(self.dev)
+        runtime.report_memory("ltx encoded", {})
         passthrough = None
         audio4 = None
         if job.task == "a2v":
@@ -481,6 +566,7 @@ class LtxEngine(Engine):
             elif conds is not None:
                 cp = self._condition_pipe()
                 cp.scheduler = self.pipe.scheduler
+                capture_condition_mask(cp)
                 out1 = cp(conditions=conds, noise_scale=1.0, **call)
             else:
                 out1 = self.pipe(**call)
@@ -493,10 +579,13 @@ class LtxEngine(Engine):
                 call2 = dict(height=H, width=W, latents=v_up, audio_latents=a_in, noise_scale=STAGE2[0], sigmas=STAGE2,
                              num_inference_steps=len(STAGE2), generator=gen(), callback_on_step_end=cb,
                              output_type="latent" if r.get("decoder", "vae") != "vae" else "np", **common, **UNGUIDED)
-                if conds is not None:
+                c2 = conds
+                if conds is not None and os.environ.get("FVTPU_LTX_STAGE2_KEYFRAMES") == "0":
+                    c2 = [c for c in conds if c.index == 0] or None  # diagnosis: stage 2 without appended keyframes
+                if c2 is not None:
                     cp = self._condition_pipe()
                     cp.scheduler = self.pipe.scheduler
-                    out = cp(conditions=conds, **call2)
+                    out = cp(conditions=c2, **call2)
                 else:
                     out = self.pipe(**call2)
             else:

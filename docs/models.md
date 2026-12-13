@@ -5,8 +5,28 @@ Every FastVideo Studio model by id, as `catalog/recipes.json` runs it on TPU.
 **Status:**
 - Every recipe parses and builds its pipeline blocks (`tests/test_recipes.py`).
 - Each engine's paths run end to end on tiny random-weight models on the CPU.
-- No model has run on real weights or on a TPU, so there are no speed or
-  memory numbers.
+- On one v6e chip (32 GB HBM), real weights, 2026-12-13
+  (`docs/runs/2026-12-13-*`), clean clips and warm timings:
+  - wan: `fastwan-1.3b`, `fastwan21-1.3b`, `fastwan22-ti2v-5b`,
+    `fastwan22-ti2v-5b-taehv`, `wan22-ti2v-5b`;
+  - causal: `self-forcing-1.3b`, `history-forcing-1.3b`, `sfwan21-1.3b`,
+    `longlive-1.3b`, `longlive-rs-1.0`.
+- `longlive2-rs` does not fit one v6e chip: its K/V cache is ~52 GB at
+  1280×704 (a v5p chip, or the cache sharded across chips).
+- Every h3 model except `regen-2k` (refused) ran on a v6e-8 (FSDP over
+  eight chips), each task it offers: 124 frames at 832×480 with audio, clean
+  (`docs/runs/2026-12-13-v6e8-h3`; few-step models 19-75 s warm, `h3` /
+  `h3-cfg` ~215 s, `h3` ref2v and `h3-ref2v-max` ~355 s). Switching a
+  loaded model between t2v / fl2v and ref2v reloads the transformer (the two
+  partitions do not fit HBM together).
+- All six ltx models ran on a v6e-8, every task they offer (t2v, i2v,
+  fl2v, a2v, ref2v), clean (`docs/runs/2026-12-13-v6e8-ltx`; `ltx25-rs`
+  14.0 s warm with Gemma sharded, the distilled two-stage models 17-20 s,
+  `ltx25-ref2v` 33 s, `ltx25-a2v-guided` 128 s). Gemma 3 12B is sharded on several chips and streamed from the host on
+  one (`text_device` "tpu" / "stream" / "cpu"). `Lightricks/LTX-2.5-Diffusers` is
+  gated: rounds read it from a GCS mirror (`scripts/tpu/mirror.py`,
+  `vm.py --mirror`), SHA-256 checked against the Hub's LFS ids.
+- Peak HBM has not been read on any run.
 
 Revisions:
 - Pinned: MiniMax-H3 `42ed227e…`, LightX2V Turbo `3ec17a32…`, LTX-2.5 `426936f8…`.
@@ -15,7 +35,7 @@ Revisions:
 
 ## Common deviations from the GPU build
 
-- **Attention:** dense attention everywhere (splash SDPA on TPU). VSA, Sol,
+- **Attention:** dense attention everywhere (TorchTPU SDPA; splash with `FVTPU_SPLASH=1`). VSA, Sol,
   INT8 Q·Kᵀ and FP8 P·V have no TPU kernels. FastH3's VSA gate tensors are
   dropped.
 - **Weights:** bf16 trees. The Studio's MXFP8 / NVFP4 / INT8 files are GPU

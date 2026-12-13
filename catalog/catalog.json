@@ -274,7 +274,8 @@
     "kind": "h3",
     "pipeline": "minimax",
     "base": {
-     "repo": "FastVideo/FastVideo-FastH3-8-Step-V2"
+     "repo": "FastVideo/FastVideo-FastH3-8-Step-V2",
+     "revision": "3da2ddfe1954d9cda4c05b643dc0f26007a655c5"
     },
     "schedule": {
      "type": "dmd",
@@ -387,7 +388,8 @@
        "dense-datafree/adapter_model.safetensors"
       ],
       "file": "dense-datafree/adapter_model.safetensors",
-      "format": "fastvideo_v2"
+      "format": "fastvideo_v2",
+      "revision": "f509e629374cac104e7f62daecce6d1488a3041d"
      }
     ]
    }
@@ -491,7 +493,8 @@
        "generator_lora.pt"
       ],
       "file": "generator_lora.pt",
-      "format": "plug_pt"
+      "format": "plug_pt",
+      "revision": "b3686f432d3f20d6d6462a91d4c09ba7f189c0a2"
      }
     ]
    }
@@ -581,7 +584,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors"
       ],
@@ -675,7 +678,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors"
       ],
@@ -770,7 +773,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors"
       ],
@@ -864,7 +867,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_ref2v_turbo_8step_v1.0_768p_bf16.safetensors"
       ],
@@ -1059,7 +1062,8 @@
        "adapter_model.safetensors"
       ],
       "file": "adapter_model.safetensors",
-      "format": "peft"
+      "format": "peft",
+      "revision": "de1f4e8c7310917a7bf0417ff041abb8bb7b0927"
      }
     ]
    }
@@ -1161,7 +1165,8 @@
      "allow": [
       "transformer_ref/*"
      ],
-     "subfolder": "transformer_ref"
+     "subfolder": "transformer_ref",
+     "revision": "53e0d26a1691aa473b6262d8196a8feb2c297df0"
     }
    }
   },
@@ -1262,7 +1267,8 @@
       "transformer/*",
       "vae/config.json",
       "vae/diffusion_pytorch_model.safetensors"
-     ]
+     ],
+     "revision": "9edcb6511d5ff8dd1579e8eec8afee77e098b8d8"
     }
    }
   },
@@ -1326,13 +1332,15 @@
     "kind": "h3",
     "pipeline": "pika",
     "base": {
-     "repo": "Pika-Labs/Pika-H3-Flex"
+     "repo": "Pika-Labs/Pika-H3-Flex",
+     "revision": "ca45d99f9b1d1859ffb9dc1cd6bfaaa994257f56"
     },
     "schedule": {
      "type": "pika"
     },
     "video_shift": 12.0,
     "audio_shift": 3.0,
+    "text_layers": 51,
     "adapters": [
      {
       "repo": "Pika-Labs/Pika-H3-Flex",
@@ -1343,7 +1351,8 @@
       "format": "peft",
       "workflows": [
        "fl2va"
-      ]
+      ],
+      "revision": "ca45d99f9b1d1859ffb9dc1cd6bfaaa994257f56"
      },
      {
       "repo": "Pika-Labs/Pika-H3-Flex",
@@ -1354,7 +1363,8 @@
       "format": "peft",
       "workflows": [
        "ref2va"
-      ]
+      ],
+      "revision": "ca45d99f9b1d1859ffb9dc1cd6bfaaa994257f56"
      }
     ]
    }
@@ -1476,7 +1486,8 @@
     "kind": "wan",
     "sources": {
      "base": {
-      "repo": "FastVideo/FastWan2.1-T2V-1.3B-Diffusers"
+      "repo": "FastVideo/FastWan2.1-T2V-1.3B-Diffusers",
+      "revision": "25e7ed7f41fd8ce2fdd108688c65e8caf0ce3aef"
      }
     },
     "sampler": {
@@ -1548,7 +1559,8 @@
     "kind": "causal",
     "preset": "self_forcing",
     "base": {
-     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+     "revision": "0fad780a534b6463e45facd96134c9f345acfa5b"
     },
     "decoder": "taew2_1",
     "transformer": {
@@ -1558,7 +1570,8 @@
       "checkpoints/self_forcing_dmd.pt"
      ],
      "file": "checkpoints/self_forcing_dmd.pt",
-     "prefer": "ema"
+     "prefer": "ema",
+     "revision": "2f8b779212da279d212c22a509b66ad6552f350e"
     }
    }
   },
@@ -1619,7 +1632,8 @@
     "kind": "causal",
     "preset": "history_forcing_plain",
     "base": {
-     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+     "revision": "0fad780a534b6463e45facd96134c9f345acfa5b"
     },
     "decoder": "taew2_1",
     "transformer": {
@@ -1629,7 +1643,8 @@
       "dmd/model.pt"
      ],
      "file": "dmd/model.pt",
-     "prefer": "ema"
+     "prefer": "ema",
+     "revision": "8604aafe4fada0311c7f5a993e7e620473c8e7ac"
     }
    }
   },
@@ -1725,7 +1740,8 @@
        "dense-datafree/adapter_model.safetensors"
       ],
       "file": "dense-datafree/adapter_model.safetensors",
-      "format": "fastvideo_v2"
+      "format": "fastvideo_v2",
+      "revision": "f509e629374cac104e7f62daecce6d1488a3041d"
      }
     ]
    }
@@ -1821,7 +1837,8 @@
        "dense-datafree/adapter_model.safetensors"
       ],
       "file": "dense-datafree/adapter_model.safetensors",
-      "format": "fastvideo_v2"
+      "format": "fastvideo_v2",
+      "revision": "f509e629374cac104e7f62daecce6d1488a3041d"
      }
     ]
    }
@@ -1905,7 +1922,8 @@
        "dense-datafree/adapter_model.safetensors"
       ],
       "file": "dense-datafree/adapter_model.safetensors",
-      "format": "fastvideo_v2"
+      "format": "fastvideo_v2",
+      "revision": "f509e629374cac104e7f62daecce6d1488a3041d"
      }
     ],
     "decoder": "taeh3"
@@ -1996,7 +2014,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors"
       ],
@@ -2187,7 +2205,8 @@
       "transformer/*",
       "vae/config.json",
       "vae/diffusion_pytorch_model.safetensors"
-     ]
+     ],
+     "revision": "9edcb6511d5ff8dd1579e8eec8afee77e098b8d8"
     }
    }
   },
@@ -2262,7 +2281,8 @@
     "kind": "h3",
     "pipeline": "minimax",
     "base": {
-     "repo": "FastVideo/FastVideo-FastH3-8-Step-V2"
+     "repo": "FastVideo/FastVideo-FastH3-8-Step-V2",
+     "revision": "3da2ddfe1954d9cda4c05b643dc0f26007a655c5"
     },
     "schedule": {
      "type": "dmd",
@@ -2368,7 +2388,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_fl2v_turbo_4step_v1.2_768p_bf16.safetensors"
       ],
@@ -2761,7 +2781,8 @@
      "allow": [
       "ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors"
      ],
-     "file": "ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors"
+     "file": "ltx-2.5-22b-ic-lora-ingredients-0.9.safetensors",
+     "revision": "e7ab724d46630b9f8b974c7ed807826ab040f4e6"
     }
    }
   },
@@ -2948,7 +2969,8 @@
     "kind": "wan",
     "sources": {
      "base": {
-      "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"
+      "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers",
+      "revision": "3e187042a324f6f5fb68fd22110a78725253de8f"
      }
     },
     "ti2v": true,
@@ -3036,7 +3058,8 @@
     "kind": "wan",
     "sources": {
      "base": {
-      "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
+      "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+      "revision": "b8fff7315c768468a5333511427288870b2e9635"
      }
     },
     "ti2v": true,
@@ -3047,7 +3070,8 @@
      "guidance": 5.0,
      "sigmas": "wan_release"
     },
-    "decoder": "vae"
+    "decoder": "vae",
+    "text_device": "cpu"
    }
   },
   {
@@ -3117,7 +3141,8 @@
     "kind": "wan",
     "sources": {
      "base": {
-      "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"
+      "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers",
+      "revision": "3e187042a324f6f5fb68fd22110a78725253de8f"
      }
     },
     "ti2v": true,
@@ -3182,20 +3207,23 @@
     "kind": "wan",
     "sources": {
      "base": {
-      "repo": "Wan-AI/Wan2.1-T2V-14B-Diffusers"
+      "repo": "Wan-AI/Wan2.1-T2V-14B-Diffusers",
+      "revision": "38ec498cb3208fb688890f8cc7e94ede2cbd7f68"
      },
      "few": {
       "repo": "Efficient-Large-Model/LongLive-Plug-Wan2.1-T2V-14B-few-step",
       "allow": [
        "generator_lora_lightx2v.safetensors"
-      ]
+      ],
+      "revision": "f125af0533b94e2cee0163a7a42bb736d59a1d37"
      },
      "cfg": {
       "repo": "Efficient-Large-Model/LongLive-Plug-Wan2.1-T2V-14B-cfg",
       "allow": [
        "adapter_model.safetensors",
        "adapter_config.json"
-      ]
+      ],
+      "revision": "32b8aa3d1db3d178a9c82f3731cc917a34fb7693"
      }
     },
     "loras": [
@@ -3274,7 +3302,8 @@
     "kind": "wan",
     "sources": {
      "base": {
-      "repo": "FastVideo/FastWan2.1-T2V-1.3B-Diffusers"
+      "repo": "FastVideo/FastWan2.1-T2V-1.3B-Diffusers",
+      "revision": "25e7ed7f41fd8ce2fdd108688c65e8caf0ce3aef"
      }
     },
     "sampler": {
@@ -3338,7 +3367,8 @@
     "kind": "causal",
     "preset": "sfwan_clip",
     "base": {
-     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+     "revision": "0fad780a534b6463e45facd96134c9f345acfa5b"
     },
     "decoder": "taew2_1",
     "transformer": {
@@ -3346,7 +3376,8 @@
      "repo": "wlsaidhi/SFWan2.1-T2V-1.3B-Diffusers",
      "allow": [
       "transformer/*"
-     ]
+     ],
+     "revision": "4b44356635ae5e927ca552a220f768022be76004"
     }
    }
   },
@@ -3399,7 +3430,8 @@
     "kind": "causal",
     "preset": "longlive",
     "base": {
-     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+     "revision": "0fad780a534b6463e45facd96134c9f345acfa5b"
     },
     "decoder": "taew2_1",
     "transformer": {
@@ -3410,14 +3442,16 @@
       "models/lora.pt"
      ],
      "file": "models/longlive_base.pt",
-     "prefer": "longlive"
+     "prefer": "longlive",
+     "revision": "cda9138d93872ef109d9a74c270184eb3a5acc6e"
     },
     "lora": {
      "repo": "Efficient-Large-Model/LongLive-1.3B",
      "allow": [
       "models/lora.pt"
      ],
-     "file": "models/lora.pt"
+     "file": "models/lora.pt",
+     "revision": "cda9138d93872ef109d9a74c270184eb3a5acc6e"
     }
    }
   },
@@ -3466,7 +3500,8 @@
     "kind": "causal",
     "preset": "longlive2",
     "base": {
-     "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
+     "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+     "revision": "b8fff7315c768468a5333511427288870b2e9635"
     },
     "decoder": "taew2_2",
     "transformer": {
@@ -3476,7 +3511,8 @@
       "model_bf16.pt"
      ],
      "file": "model_bf16.pt",
-     "prefer": "longlive"
+     "prefer": "longlive",
+     "revision": "8521079b863720a57c1a8d9b19c8d9e6ccb04c0f"
     }
    }
   },
@@ -3524,7 +3560,8 @@
     "kind": "causal",
     "preset": "longlive",
     "base": {
-     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+     "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
+     "revision": "0fad780a534b6463e45facd96134c9f345acfa5b"
     },
     "decoder": "taew2_1",
     "transformer": {
@@ -3535,14 +3572,16 @@
       "models/lora.pt"
      ],
      "file": "models/longlive_base.pt",
-     "prefer": "longlive"
+     "prefer": "longlive",
+     "revision": "cda9138d93872ef109d9a74c270184eb3a5acc6e"
     },
     "lora": {
      "repo": "Efficient-Large-Model/LongLive-1.3B",
      "allow": [
       "models/lora.pt"
      ],
-     "file": "models/lora.pt"
+     "file": "models/lora.pt",
+     "revision": "cda9138d93872ef109d9a74c270184eb3a5acc6e"
     }
    }
   },

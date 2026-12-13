@@ -182,7 +182,83 @@ def test_taeh3_replaces_the_video_decode(monkeypatch):
 
     fake = _FakeTae()
     monkeypatch.setattr(tae_mod, "load_tae", lambda *a, **k: fake)
+    monkeypatch.setattr(tae_mod, "decode_video", lambda t, x, chunk=None: t.decode_video(x))
     c, e = _engine({"pipeline": "minimax", "schedule": {"type": "uniform", "points": 2}, "decoder": "taeh3", "synthetic": True})
     r = e.generate(_job(c), Progress("h3", "x"))
     assert fake.seen is not None and fake.seen.shape[2] == 4  # NTCHW, the tiny model's 4 latent channels
     assert r.clip.frames.shape[0] == 124 and int(r.clip.frames[0, 0, 0, 0]) in (127, 128)
+
+
+def test_a_new_transformer_partition_evicts_the_loaded_one():
+    """ref2va's transformer_ref after t2va's transformer: the loaded pipelines
+    go first (two 66 GB transformers do not fit a v6e-8 beside the rest)."""
+
+    class Pipe:
+        def __init__(self, names, **mods):
+            self.pretrained_component_names = names
+            for k, v in mods.items():
+                setattr(self, k, v)
+
+    eng = h3.H3Engine.__new__(h3.H3Engine)
+    eng.shared, eng.pipes = {}, {}
+    t2va = Pipe(["text_encoder", "transformer", "vae"])
+    ref2va = Pipe(["text_encoder", "transformer_ref", "vae"])
+    fl2va = Pipe(["text_encoder", "transformer", "vae"])
+    assert not eng._evict_for(t2va)  # nothing loaded yet
+    eng.pipes["t2va"] = Pipe([], transformer=torch.nn.Linear(1, 1))
+    assert not eng._evict_for(fl2va)  # shares the loaded transformer
+    assert eng._evict_for(ref2va)
+    eng.shared = {"transformer_ref": torch.nn.Linear(1, 1)}  # an Omni-style shared transformer_ref
+    assert not eng._evict_for(ref2va)
+
+
+def test_pdd_head_copy_into_a_sharded_parameter(tmp_path):
+    """PDD heads are copied into proj_out before each step; under FSDP that
+    weight is a DTensor and a plain copy_ refuses it."""
+    import torch.distributed as dist
+    from torch.distributed.device_mesh import init_device_mesh
+    from torch.distributed.tensor import Shard, distribute_tensor
+
+    own = not dist.is_initialized()
+    if own:
+        dist.init_process_group("gloo", init_method=f"file://{tmp_path}/pg", rank=0, world_size=1)
+    try:
+        mesh = init_device_mesh("cpu", (1,))
+        p = torch.nn.Parameter(distribute_tensor(torch.zeros(4, 3), mesh, [Shard(0)]))
+        v = torch.arange(12, dtype=torch.float32).reshape(4, 3)
+        h3._copy_into(p, v)
+        torch.testing.assert_close(p.data.full_tensor(), v)
+        q = torch.nn.Parameter(torch.zeros(4, 3, dtype=torch.bfloat16))
+        h3._copy_into(q, v)
+        torch.testing.assert_close(q.data, v.bfloat16())
+    finally:
+        if own:
+            dist.destroy_process_group()
+
+
+def test_trim_factors_stay_float16_through_the_cast():
+    """Every Trim factor keeps float16 after the bf16 cast, norm_out's
+    included (its name has no "adaln"), and a forward runs."""
+    tr = h3._cast_keep_fp32(h3.make_trim_transformer(TINY_TRANSFORMER, 4), torch.bfloat16)
+    assert tr.norm_out.linear.proj.weight.dtype == torch.float16
+    assert tr.transformer_blocks[0].adaln_proj.linear.proj.weight.dtype == torch.float16
+    assert tr.adaln_basis.weight.dtype == torch.float16
+    ln = tr.norm_out.linear
+    temb = torch.randn(1, tr.adaln_basis.in_features, dtype=torch.bfloat16)
+    assert ln(temb).dtype == torch.bfloat16
+
+
+def test_pika_references_use_pikas_classes(tmp_path):
+    """Pika's ref2va blocks refuse MiniMax-H3's reference classes."""
+    from PIL import Image
+    from diffusers.modular_pipelines.minimax_h3.references import MiniMaxH3ImageReference
+    from diffusers.modular_pipelines.pika_h3_flex.references import PikaH3FlexImageReference
+
+    f = tmp_path / "ref.png"
+    Image.new("RGB", (8, 8), (200, 20, 20)).save(f)
+    job = dataclasses.make_dataclass("J", [("inputs", dict)])({"references": [{"path": str(f)}]})
+    eng = h3.H3Engine.__new__(h3.H3Engine)
+    eng.recipe = {"pipeline": "pika"}
+    assert isinstance(eng._references(job)[0], PikaH3FlexImageReference)
+    eng.recipe = {"pipeline": "minimax"}
+    assert isinstance(eng._references(job)[0], MiniMaxH3ImageReference)

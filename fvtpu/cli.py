@@ -37,9 +37,20 @@ def _generate(a: argparse.Namespace) -> int:
             opts[k] = v  # select values are plain strings
     if opts:
         inp["options"] = opts
+    from . import runtime, spmd
+
     w = Worker(out_root=Path(a.out), local_files=True)
-    out = w.handle(inp, a.name, emit=lambda p: print(json.dumps(p), file=sys.stderr, flush=True))
-    print(json.dumps(out, indent=2))
+    if not runtime.is_main():
+        # Ranks > 0 under torchrun (a multi-chip slice): run what rank 0 broadcasts.
+        w.follow()
+        return 0
+    try:
+        for i in range(max(1, a.repeat)):  # the first run includes loading and compiling
+            name = a.name if a.repeat <= 1 else f"{a.name}-{i}"
+            out = w.handle(inp, name, emit=lambda p: print(json.dumps(p), file=sys.stderr, flush=True))
+            print(json.dumps(out, indent=2), flush=True)
+    finally:
+        spmd.stop()
     return 1 if "error" in out else 0
 
 
@@ -91,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--option", action="append", help="knob=value")
     g.add_argument("--out", default="out")
     g.add_argument("--name", default="local")
+    g.add_argument("--repeat", type=int, default=1, help="run the job N times in one process (warm timings)")
     g.set_defaults(fn=_generate)
     s = sub.add_parser("serve", help="the jobs API")
     s.set_defaults(fn=None)

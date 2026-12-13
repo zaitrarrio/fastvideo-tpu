@@ -28,8 +28,8 @@ def test_recipe_parses(mid):
     for s in _sources(r):
         src = weights.Source.parse(s)
         assert src.repo or src.url, (mid, s)
-        if src.revision:
-            assert len(src.revision) == 40, (mid, "pin full commits only")
+        if src.repo:
+            assert src.revision and len(src.revision) == 40, (mid, src.repo, "pin full commits only")
     for ad in r.get("adapters") or []:
         assert ad["file"] in ad.get("allow", [ad["file"]])
     if r["kind"] == "h3" and not r.get("unsupported"):

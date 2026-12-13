@@ -12,7 +12,9 @@ GPU formats with no TPU kernel.
 
 from __future__ import annotations
 
+import dataclasses
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -45,7 +47,7 @@ def resolve(src: Source | dict | str, *, download: bool = True) -> Path:
         name = src.url.rsplit("/", 1)[-1]
         if root and (root / "files" / name).is_file():
             return root / "files" / name
-        return _fetch_url(src, name)
+        return _rank0_first(lambda: _fetch_url(src, name))
     if root:
         p = root / src.repo.replace("/", "--")
         if p.is_dir():
@@ -54,7 +56,43 @@ def resolve(src: Source | dict | str, *, download: bool = True) -> Path:
         raise FileNotFoundError(f"{src.repo} is not on this machine (FVTPU_WEIGHTS={root})")
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+    def fetch() -> Path:
+        p = Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+        if not p.is_dir():  # the globs matched nothing at this revision
+            raise FileNotFoundError(f"{src.repo}@{src.revision}: no file matches {list(src.allow)}")
+        return p
+
+    return _rank0_first(fetch)
+
+
+def _rank0_first(fetch):
+    """Under torchrun, rank 0 downloads while the others wait, then they read
+    its cache (eight ranks fetching at once drew 429s from the Hub)."""
+    from . import runtime
+
+    if runtime.world_size() <= 1:
+        return fetch()
+    from . import spmd
+
+    if runtime.is_main():
+        try:
+            return fetch()
+        finally:
+            spmd.barrier()
+    spmd.barrier()
+    return fetch()
+
+
+# The small files of a diffusers repo: every config and index (any depth),
+# tokenizer and processor files. With `resolve_parts` a pipeline repo is
+# fetched component by component (MiniMax-H3: 355 GB in all, ~144 GB for T2VA).
+META = ("*.json", "*.txt", "*.model", "tokenizer/*", "processor/*")
+
+
+def resolve_parts(src: Source | dict | str, parts: Iterable[str] = ()) -> Path:
+    """A diffusers repo's small files plus the named component folders only."""
+    src = src if isinstance(src, Source) else Source.parse(src)
+    return resolve(dataclasses.replace(src, allow=META + tuple(f"{p}/*" for p in parts)))
 
 
 def _fetch_url(src: Source, name: str) -> Path:
@@ -66,7 +104,7 @@ def _fetch_url(src: Source, name: str) -> Path:
     dest = cache / name
     if dest.is_file():
         return dest
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    tmp = dest.with_suffix(f"{dest.suffix}.{os.getpid()}.part")
     h = hashlib.sha256()
     with urllib.request.urlopen(src.url, timeout=300) as r, open(tmp, "wb") as f:  # noqa: S310 - recipe URLs are https
         while chunk := r.read(1 << 20):

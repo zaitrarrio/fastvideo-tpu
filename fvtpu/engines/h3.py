@@ -36,6 +36,7 @@ No CFG at run time in any H3 recipe: one forward per step.
 
 from __future__ import annotations
 
+import gc
 import logging
 import time
 
@@ -169,6 +170,19 @@ def _scheduler_step_cls():
     return SeededLoopSchedulerStep
 
 
+def _copy_into(param: torch.Tensor, value: torch.Tensor) -> None:
+    """Copy `value` into `param` in place; an FSDP-sharded parameter (a DTensor)
+    gets `value` distributed to its own mesh and placements first."""
+    from torch.distributed.tensor import DTensor, distribute_tensor
+
+    data = param.data
+    if isinstance(data, DTensor):
+        value = distribute_tensor(value.to(data.device, data.dtype), data.device_mesh, data.placements)
+    else:
+        value = value.to(data.device, data.dtype)
+    data.copy_(value)
+
+
 def pdd_denoiser(orig, wide, plan: dict, indices):
     """Wraps a loop denoiser (t2va / fl2va / ref2va class alike): fused PDD heads
     swapped into proj_out / audio_proj_out before each forward; the target rows
@@ -187,8 +201,8 @@ def pdd_denoiser(orig, wide, plan: dict, indices):
             s, e = indices[i], indices[i + 1]
             for head, key in ((tr.proj_out, "video"), (tr.audio_proj_out, "audio")):
                 w, b = fuse_pdd_head(*heads[key], plan[key + "_weights"], s, e)
-                head.weight.data.copy_(w.to(head.weight.device, head.weight.dtype))
-                head.bias.data.copy_(b.to(head.bias.device, head.bias.dtype))
+                _copy_into(head.weight, w)
+                _copy_into(head.bias, b)
             return super().__call__(components, block_state, i, t)
 
     new = PddDenoiser.__new__(PddDenoiser)
@@ -218,7 +232,9 @@ def _tae_decode_cls():
             block_state = self.get_block_state(state)
             tae = self._tae_fn()
             z = block_state.latents.to(next(tae.parameters()).dtype)
-            frames = tae.decode_video(z.transpose(1, 2), parallel=True, show_progress_bar=False)
+            from .. import tae as tae_mod
+
+            frames = tae_mod.decode_video(tae, z.transpose(1, 2))
             video = frames.transpose(1, 2).float().clamp(0, 1)
             block_state.videos = components.video_processor.postprocess_video(video, output_type=block_state.output_type)
             self.set_block_state(state, block_state)
@@ -346,21 +362,23 @@ def omni_load(path, config: dict, dtype: torch.dtype):
     wide = {"video": (sd.pop("proj_out.weight"), sd.pop("proj_out.bias")), "audio": (sd.pop("audio_proj_out.weight"), sd.pop("audio_proj_out.bias"))}
     sd = {k: v for k, v in sd.items() if "to_gate_compress" not in k}
     steps = int(config.get("pdd_steps", 32))
-    with torch.device("meta"):
+    from ..convert import assert_materialized, empty_params
+
+    with empty_params():
         model = MiniMaxH3Transformer3DModel(**cfg)
     sd["proj_out.weight"] = wide["video"][0][: wide["video"][0].shape[0] // steps].clone()
     sd["proj_out.bias"] = wide["video"][1][: wide["video"][1].shape[0] // steps].clone()
     sd["audio_proj_out.weight"] = wide["audio"][0][: wide["audio"][0].shape[0] // steps].clone()
     sd["audio_proj_out.bias"] = wide["audio"][1][: wide["audio"][1].shape[0] // steps].clone()
     model.load_state_dict(sd, strict=True, assign=True)
-    return _cast_keep_fp32(model, dtype), wide
+    return _cast_keep_fp32(assert_materialized(model), dtype), wide
 
 
 def _cast_keep_fp32(model, dtype):
     keep = getattr(model, "_keep_in_fp32_modules", None) or []
     for name, p in model.named_parameters():
-        if p.dtype == torch.float16 and "adaln" in name:
-            continue  # Trim's factors stay float16
+        if p.dtype == torch.float16:
+            continue  # Trim's factors stay float16 (norm_out's too, whose name has no "adaln")
         p.data = p.data.float() if any(k in name.split(".") for k in keep) else p.data.to(dtype)
     return model.eval().requires_grad_(False)
 
@@ -486,19 +504,21 @@ class H3Engine(Engine):
                 from safetensors.torch import load_file
 
                 cfg = MiniMaxH3Transformer3DModel.load_config(str(sub))
-                with torch.device("meta"):
+                from ..convert import assert_materialized, empty_params
+
+                with empty_params():
                     model = MiniMaxH3Transformer3DModel.from_config(cfg)
                 sd = {}
                 for f in sorted(sub.glob("*.safetensors")):
                     sd.update(load_file(str(f)))
                 sd = {k: v for k, v in sd.items() if "to_gate_compress" not in k}  # VSA gates: dense here
                 model.load_state_dict(sd, strict=True, assign=True)
-                out[t.get("component", "transformer")] = _cast_keep_fp32(model, self.dtype)
+                out[t.get("component", "transformer")] = _cast_keep_fp32(assert_materialized(model), self.dtype)
         tl = r.get("text_layers")
         if tl:
             from transformers import AutoConfig, Qwen3VLForConditionalGeneration
 
-            base = weights.resolve(r["base"])
+            base = weights.resolve_parts(r["base"], ["text_encoder"])
             cfg = AutoConfig.from_pretrained(str(base), subfolder="text_encoder")
             cfg.text_config.num_hidden_layers = int(tl)  # keep hidden_states[50] exact: 51 layers, not 50
             out["text_encoder"] = Qwen3VLForConditionalGeneration.from_pretrained(str(base), subfolder="text_encoder", config=cfg, torch_dtype=self.dtype)
@@ -517,18 +537,45 @@ class H3Engine(Engine):
             comps.update(scheduler=vs, audio_scheduler=as_)
             pipe.update_components(**{k: v for k, v in comps.items() if k in pipe.component_names})
         else:
-            base = weights.resolve(self.recipe["base"])
+            base = weights.resolve_parts(self.recipe["base"])  # configs first: the pipeline names its components
             pipe = blocks.init_pipeline(str(base))
-            have = self.shared
+            # One copy of each component across workflows: t2va and fl2va share
+            # the 66 GB transformer (a second copy ran the chips out of HBM).
+            # A workflow that needs a transformer the loaded ones do not share
+            # (ref2va's transformer_ref after t2va) evicts them first: two
+            # 66 GB transformers do not fit a v6e-8's HBM beside the rest.
+            if self._evict_for(pipe):
+                self.pipes.clear()
+                gc.collect()
+                runtime.release(self.dev)
+            have = dict(self.shared)
+            for other in self.pipes.values():
+                for n in other.component_names:
+                    m = getattr(other, n, None)
+                    if isinstance(m, torch.nn.Module):  # models only, not guiders / processors
+                        have.setdefault(n, m)
             names = [n for n in pipe.pretrained_component_names if n not in have and n not in ("scheduler", "audio_scheduler")]
+            base = weights.resolve_parts(self.recipe["base"], names)  # then only the folders this workflow loads
             progress.set("loading", detail=f"loading {workflow}")
-            pipe.load_components(names=names, dtype={"vae": torch.float32, "audio_vae": torch.float32, "default": self.dtype})
+            # diffusers loads each component by the repo id in the modular index, at main unless told:
+            # the recipe's pinned revision keeps it on the snapshot fetched above.
+            rev = weights.Source.parse(self.recipe["base"]).revision
+            pipe.load_components(names=names, dtype={"vae": torch.float32, "audio_vae": torch.float32, "default": self.dtype}, **({"revision": rev} if rev else {}))
             vs, as_ = schedulers(self.recipe)
             pipe.update_components(scheduler=vs, audio_scheduler=as_, **{k: v for k, v in have.items() if k in pipe.component_names})
             self._adapters(pipe, workflow)
             self._place(pipe)
         self.pipes[workflow] = pipe
         return pipe
+
+    def _evict_for(self, pipe) -> bool:
+        """True when `pipe` needs a transformer that neither the shared
+        components nor the loaded pipelines hold, while some pipeline already
+        holds one."""
+        heavy = ("transformer", "transformer_ref")
+        held = {n for other in self.pipes.values() for n in heavy if isinstance(getattr(other, n, None), torch.nn.Module)}
+        need = {n for n in heavy if n in pipe.pretrained_component_names and n not in self.shared}
+        return bool(held) and bool(need - held)
 
     def _adapters(self, pipe, workflow: str) -> None:
         tname = "transformer_ref" if workflow == "ref2va" else "transformer"
@@ -600,11 +647,19 @@ class H3Engine(Engine):
     # -- jobs --------------------------------------------------------------
 
     def _references(self, job: Job):
-        from diffusers.modular_pipelines.minimax_h3.references import (
-            MiniMaxH3AudioReference,
-            MiniMaxH3ImageReference,
-            MiniMaxH3VideoReference,
-        )
+        # Pika's blocks refuse MiniMax-H3's reference classes (same fields, own types).
+        if self.recipe.get("pipeline") == "pika":
+            from diffusers.modular_pipelines.pika_h3_flex.references import (
+                PikaH3FlexAudioReference as MiniMaxH3AudioReference,
+                PikaH3FlexImageReference as MiniMaxH3ImageReference,
+                PikaH3FlexVideoReference as MiniMaxH3VideoReference,
+            )
+        else:
+            from diffusers.modular_pipelines.minimax_h3.references import (
+                MiniMaxH3AudioReference,
+                MiniMaxH3ImageReference,
+                MiniMaxH3VideoReference,
+            )
 
         out = []
         for ref in job.inputs.get("references") or []:

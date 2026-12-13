@@ -20,7 +20,9 @@ PyTorch on TorchTPU. The upstream implementations already exist in diffusers
 - `runtime.compile_module` wraps each DiT in `torch.compile(backend="tpu")`
   (`FVTPU_COMPILE=0` stays eager). Text encoders and VAEs stay eager: they
   run once per clip.
-- Attention (`attention.py`): diffusers' `native` backend is wrapped. On a
+- Attention (`attention.py`): TorchTPU's SDPA by default (faster than splash
+  on v6e at every studio shape measured, `docs/runs/2026-12-13-*`). With
+  `FVTPU_SPLASH=1`, diffusers' `native` backend is wrapped: on a
   TPU tensor, a mask-free call goes to `torch.tpu.ops.splash_sdpa`, padded to
   multiples of 128 with a segment per real sequence and one for the padding.
   Every other call goes to the original backend unchanged.

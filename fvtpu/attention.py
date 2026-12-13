@@ -1,7 +1,12 @@
 """Attention on TPU.
 
+TorchTPU's own `F.scaled_dot_product_attention` is the default: on a v6e chip
+it beat the splash kernel below at every studio-sized shape (FastWan 1.3B at
+832×480×81: 0.95 s a step against 1.47 s; docs/runs/2026-12-13-v6e1-round1
+and -round2). `FVTPU_SPLASH=1` turns splash on.
+
 diffusers routes every attention call through `dispatch_attention_fn` and its
-backend registry. `install()` wraps the `native` backend (the default,
+backend registry. With `FVTPU_SPLASH=1`, `install()` wraps the `native` backend (the default,
 `F.scaled_dot_product_attention`) so that on a TPU tensor the call goes to
 TorchTPU's Pallas splash attention (`torch.tpu.ops.splash_sdpa`), which needs
 the query / key lengths in multiples of 128: shorter or ragged sequences are
@@ -64,7 +69,7 @@ def splash_attention(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: f
 def install() -> None:
     """Route diffusers' native attention to splash on TPU tensors. Idempotent."""
     global _installed
-    if _installed or os.environ.get("FVTPU_SPLASH", "1") == "0":
+    if _installed or os.environ.get("FVTPU_SPLASH", "0") != "1":
         return
     from diffusers.models import attention_dispatch as ad
 
@@ -89,6 +94,6 @@ def install() -> None:
 def sdpa(q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, scale: float | None = None) -> torch.Tensor:
     """`(B, H, L, D)` attention for this package's own modules (the causal
     rollout): splash on TPU, PyTorch's SDPA elsewhere."""
-    if q.device.type == "tpu" and q.shape[2] == k.shape[2] and os.environ.get("FVTPU_SPLASH", "1") != "0":
+    if q.device.type == "tpu" and q.shape[2] == k.shape[2] and os.environ.get("FVTPU_SPLASH", "0") == "1":
         return splash_attention(q, k, v, scale=scale)
     return F.scaled_dot_product_attention(q, k, v, scale=scale)
