@@ -170,11 +170,13 @@ def enable_context_parallel(model: torch.nn.Module) -> bool:
     return True
 
 
-def text_device(dev: torch.device) -> torch.device:
-    """Where UMT5 lives: `FVTPU_TEXT_DEVICE=cpu` keeps it (11 GB in bf16) on the
-    host, which leaves a 32 GB v6e chip room for a 5B DiT with CFG; it runs once
-    per prompt."""
-    return torch.device("cpu") if os.environ.get("FVTPU_TEXT_DEVICE", "") == "cpu" else dev
+def text_device(dev: torch.device, default: str | None = None) -> torch.device:
+    """Where UMT5 lives: "cpu" keeps it (11 GB in bf16) on the host, which leaves
+    a 32 GB v6e chip room for a 5B DiT with CFG (wan22-ti2v-5b ran out of HBM
+    with it on the chip; on the host the encode took 4.7 s). It runs once per
+    prompt. `FVTPU_TEXT_DEVICE=cpu|tpu` overrides the recipe's `text_device`."""
+    choice = os.environ.get("FVTPU_TEXT_DEVICE") or default or ""
+    return torch.device("cpu") if choice == "cpu" else dev
 
 
 def vae_tiling(vae, dev: torch.device) -> None:

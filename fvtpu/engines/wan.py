@@ -18,6 +18,7 @@ Recipe (`tpu` in the catalog):
            | {"type": "scheduler", "steps": n, "shift": s, "guidance": g, "sigmas"?: "wan_release"}
     ti2v: bool                          Wan 2.2 TI2V (first frame as clean latent)
     decoder: "vae" | "taew2_1" | "taew2_2"    default for knob tpu.decoder
+    text_device?: "cpu"                 UMT5 on the host (FVTPU_TEXT_DEVICE overrides)
 """
 
 from __future__ import annotations
@@ -98,7 +99,7 @@ class WanEngine(Engine):
             progress.set("staging", detail="fetching weights")
             self.pipe = build_pipeline(self.recipe, self.dtype)
         p = self.pipe
-        p.text_encoder.to(runtime.text_device(self.dev))
+        p.text_encoder.to(runtime.text_device(self.dev, self.recipe.get("text_device")))
         p.vae.to(self.dev)
         runtime.vae_tiling(p.vae, self.dev)
         runtime.place(p.transformer, self.dev)
@@ -127,7 +128,7 @@ class WanEngine(Engine):
         guidance = float(job.options.get("fv.guidance") or self.recipe.get("sampler", {}).get("guidance", 1.0))
         cfg = guidance > 1.0
         neg = job.negative_prompt if job.negative_prompt is not None else (DEFAULT_NEGATIVE if cfg else None)
-        pe, ne = p.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, num_videos_per_prompt=1, max_sequence_length=512, device=runtime.text_device(self.dev), dtype=self.dtype)
+        pe, ne = p.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, num_videos_per_prompt=1, max_sequence_length=512, device=runtime.text_device(self.dev, self.recipe.get("text_device")), dtype=self.dtype)
         pe, ne = pe.to(self.dev), (ne.to(self.dev) if ne is not None else None)
         return pe, ne, guidance
 

@@ -145,7 +145,7 @@ MODELS = {
                           "blurb": "FastWan 2.2 TI2V 5B: 3 DMD steps, text or first frame."},
     "wan22-ti2v-5b": {"kind": "wan", "sources": {"base": WAN22_5B}, "ti2v": True,
                       "sampler": {"type": "scheduler", "steps": 50, "shift": 5.0, "guidance": 5.0, "sigmas": "wan_release"}, "decoder": "vae",
-                      "knobs": ["fv.steps", "fv.guidance"],
+                      "knobs": ["fv.steps", "fv.guidance"], "text_device": "cpu",
                       "blurb": "Wan 2.2 TI2V 5B: UniPC, 50 steps, CFG 5, the release's sigma grid."},
     "fastwan22-ti2v-5b-taehv": {"kind": "wan", "sources": {"base": {"repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"}}, "ti2v": True,
                                 "sampler": {"type": "dmd", "timesteps": [1000, 757, 522], "rule": "table", "shift": 5.0}, "decoder": "taew2_2",

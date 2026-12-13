@@ -38,6 +38,9 @@ step clone git clone --depth 1 --branch @REF@ @REPO@ src || finish "clone failed
 step uv bash -c 'python3 -m pip install -q uv && python3 -m uv python install 3.13 && python3 -m uv venv -p 3.13 venv' || finish "python setup failed"
 step install bash -c "python3 -m uv pip install --python $W/venv/bin/python -e 'src[tpu,test]' --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu && python3 -m uv pip list --python $W/venv/bin/python | grep -iE '^(torch|torch.tpu|jax|jaxlib|libtpu|diffusers|transformers) '" || finish "install failed"
 PY=$W/venv/bin/python
+# A Hugging Face token for gated repos, if the node was given one (vm.py --hf-token-file); never logged.
+HF_TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/fvtpu-hf-token || true)
+[ -n "$HF_TOKEN" ] && export HF_TOKEN && echo "hf token: from metadata" >>$LOG || unset HF_TOKEN
 export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4 HF_HOME=$W/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$W/convert PYTHONUNBUFFERED=1
 step pytest $PY -m pytest -q src/tests -p no:warnings
 step checks bash -c "$PY src/scripts/tpu/checks.py | tee $W/checks.jsonl"

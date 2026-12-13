@@ -3047,7 +3047,8 @@
      "guidance": 5.0,
      "sigmas": "wan_release"
     },
-    "decoder": "vae"
+    "decoder": "vae",
+    "text_device": "cpu"
    }
   },
   {

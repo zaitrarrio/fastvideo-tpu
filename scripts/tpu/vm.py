@@ -84,6 +84,12 @@ def create(a: argparse.Namespace) -> None:
                      "fvtpu-node": name, "fvtpu-zone": a.zone},
         "schedulingConfig": {"spot": True} if a.spot else {},
     }
+    if a.hf_token_file:
+        # Gated Hub repos (LTX-2.5): the VM reads it from metadata; never printed or put in a script.
+        tok = Path(a.hf_token_file).read_text().strip()
+        if not tok:
+            raise SystemExit("--hf-token-file is empty")
+        body["metadata"]["fvtpu-hf-token"] = tok
     if a.script == "round.sh" and not (a.run and a.models):
         raise SystemExit("round.sh needs --run gs://… and --models")
     if a.service_account:
@@ -141,6 +147,7 @@ def main() -> int:
             p.add_argument("--script", default="startup.sh", choices=["startup.sh", "round.sh"], help="serve, or run a test round")
             p.add_argument("--run", help="round.sh: gs:// folder for logs, timings and clips")
             p.add_argument("--models", nargs="*", help="round.sh: MODEL[:FRAMES[:WxH[:VAR=V,…]]] …")
+            p.add_argument("--hf-token-file", help="a file holding a Hugging Face token for gated repos (VM metadata fvtpu-hf-token)")
             p.add_argument("--service-account", help="the VM's service account (round.sh uploads and deletes its node with it)")
         if cmd == "delete":
             p.add_argument("--name", required=True)

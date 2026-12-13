@@ -19,6 +19,8 @@ python3 -m uv pip install -q --python /opt/fvtpu/venv/bin/python -e "src[tpu]" -
 
 MD=http://metadata.google.internal/computeMetadata/v1/instance/attributes
 TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/fvtpu-token" || true)
+HF_TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' "$MD/fvtpu-hf-token" || true)  # gated repos; never logged
+[ -n "$HF_TOKEN" ] && export HF_TOKEN || unset HF_TOKEN
 if [ ${#TOKEN} -lt 24 ]; then echo "no fvtpu-token metadata (>= 24 chars): not serving"; exit 0; fi
 CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] || CHIPS=1
 export FVTPU_TOKEN=$TOKEN HF_HOME=/opt/fvtpu/hf FVTPU_OUT=/opt/fvtpu/out
