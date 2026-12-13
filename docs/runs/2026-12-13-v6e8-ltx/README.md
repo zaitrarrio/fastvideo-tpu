@@ -37,6 +37,34 @@ now the default on several chips).
   the two-stage 1280×704 job peaked at the chip's 32 GB in round 6.
 - The distilled models with Gemma sharded have not been timed.
 
+## Every task (round B: run `20261213-1018-ltxb`; round D: run `20261213-1152-ltxd`, code 6fb408f)
+
+Gemma streamed; 121 frames unless noted; the inputs are `scripts/tpu/assets/`
+(the first and last frames of the `ltx25-rs` fox clip, a 512×512 crop of the
+fox, 5 s of 24 kHz audio). Warm totals:
+
+| model | task | output | warm total | first run | round |
+|---|---|---|---|---|---|
+| `ltx25-distill-sol` | t2v | 832×480, audio | 18.25 s | 93.9 s | B |
+| `ltx25-distill-sol` | a2v | 97 frames 832×480 | 17.11 s | | B |
+| `ltx25-distill-dense` | i2v | 832×480 | 19.48 s | | B |
+| `ltx25-ref2v` (Ingredients IC-LoRA) | ref2v | 1280×720 | 33.33 s | | B |
+| `ltx25-a2v-guided` (30 guided steps) | a2v | 97 frames 832×480 | 127.89 s | 223 s | B |
+| `ltx25-distill-sol-nvfp4-taehv` | fl2v | 832×480 | 19.59 s | 111.6 s | D |
+| `ltx25-distill-dense` | fl2v | 832×480 | 19.88 s | 76.4 s | D |
+| `ltx25-distill-sol` | fl2v | 832×480 | 19.86 s | 71.3 s | D |
+| `ltx25-distill-sol` | i2v | 832×480 | 19.49 s | 97.9 s | D |
+
+- Every clip is clean (frame strips checked, the last frames of fl2v
+  included). Audio mean −23 to −28 dB (not listened to).
+- fl2v in round B (and in the diagnosis round C, `20261213-1050-ltxc`)
+  melted from about frame 104 on into a noisy texture of leaves and
+  branches, with either decoder and with or without the keyframe in stage 2.
+  The cause: stage 1's euler-ancestral step re-noised the condition tokens
+  (the first frame and the appended last-frame keyframe) that the
+  transformer is told are clean. ltx_core blends the condition back in after
+  every step (`post_process_latent`); the scheduler now does too (6fb408f).
+
 ## Earlier: Gemma on the host CPU (rounds 4 and 6, `FVTPU_TEXT_DEVICE=cpu`)
 
 

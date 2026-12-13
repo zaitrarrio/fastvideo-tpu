@@ -16,10 +16,10 @@ Every FastVideo Studio model by id, as `catalog/recipes.json` runs it on TPU.
 - `h3-turbo4` ran on a v6e-8 (FSDP over eight chips): 124 frames at 832×480
   with audio, 29.2 s warm, clean (`docs/runs/2026-12-13-v6e8-h3`). The other
   h3 workflows have not run on a TPU.
-- `ltx25-rs`, `ltx25-distill-dense` and `ltx25-distill-sol-nvfp4-taehv` ran
-  on a v6e-8 with audio, clean (`docs/runs/2026-12-13-v6e8-ltx`; `ltx25-rs`
-  14.0 s warm with Gemma sharded). The other ltx models have not run on a
-  TPU. Gemma 3 12B is sharded on several chips and streamed from the host on
+- All six ltx models ran on a v6e-8, every task they offer (t2v, i2v,
+  fl2v, a2v, ref2v), clean (`docs/runs/2026-12-13-v6e8-ltx`; `ltx25-rs`
+  14.0 s warm with Gemma sharded, the distilled two-stage models 17-20 s,
+  `ltx25-ref2v` 33 s, `ltx25-a2v-guided` 128 s). Gemma 3 12B is sharded on several chips and streamed from the host on
   one (`text_device` "tpu" / "stream" / "cpu"). `Lightricks/LTX-2.5-Diffusers` is
   gated: rounds read it from a GCS mirror (`scripts/tpu/mirror.py`,
   `vm.py --mirror`), SHA-256 checked against the Hub's LFS ids.
