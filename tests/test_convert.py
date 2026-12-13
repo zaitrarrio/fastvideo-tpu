@@ -86,3 +86,27 @@ def test_block_lists_finds_nested_stacks():
 
     found = runtime.block_lists(Enc())
     assert [len(b) for b in found] == [3, 1]
+
+
+def test_tied_groups_put_shared_parameters_in_one_unit():
+    import torch.nn as nn
+
+    from fvtpu.runtime import _tied_groups
+
+    class Inner(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embed_tokens = nn.Embedding(10, 4)
+            self.norm = nn.LayerNorm(4)
+
+    class Outer(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.model = Inner()
+            self.lm_head = nn.Linear(4, 10, bias=False)
+            self.lm_head.weight = self.model.embed_tokens.weight
+
+    m = Outer()
+    groups = _tied_groups(m, set())
+    names = [[n for n, x in m.named_modules() if x in g] for g in groups]
+    assert names == [["model.embed_tokens", "lm_head"], ["model.norm"]]

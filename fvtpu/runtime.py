@@ -173,12 +173,45 @@ def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -
     # Every other module that owns parameters gets a unit of its own, so that a
     # caller reaching past the root (diffusers calls Qwen3-VL's embedding
     # directly) still finds its weights gathered.
-    for m in list(model.modules()):
-        if m is not model and id(m) not in inside and any(True for _ in m.parameters(recurse=False)):
-            fully_shard(m, mesh=mesh, reshard_after_forward=True)
+    # Modules that share a parameter (Gemma's lm_head is its embedding) must be
+    # one unit: FSDP2 refuses a parameter in two groups.
+    for group in _tied_groups(model, inside):
+        fully_shard(group if len(group) > 1 else group[0], mesh=mesh, reshard_after_forward=True)
+        for m in group:
             inside.update(id(x) for x in m.modules())
     fully_shard(model, mesh=mesh, reshard_after_forward=True)
     return model
+
+
+def _tied_groups(model: torch.nn.Module, inside: set[int]) -> list[list[torch.nn.Module]]:
+    """The parameter-owning modules outside `inside` (and not the root), in
+    module order, those sharing a parameter merged into one group. A module
+    under another candidate stays with it (sharding the outer one takes it)."""
+    owners: list[torch.nn.Module] = []
+    taken: set[int] = set(inside)
+    for m in model.modules():
+        if m is model or id(m) in taken or not any(True for _ in m.parameters(recurse=False)):
+            continue
+        owners.append(m)
+        taken.update(id(x) for x in m.modules())
+    parent = list(range(len(owners)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    seen: dict[int, int] = {}
+    for i, m in enumerate(owners):
+        for prm in m.parameters():
+            j = seen.setdefault(id(prm), i)
+            if j != i:
+                parent[find(i)] = find(j)
+    groups: dict[int, list[torch.nn.Module]] = {}
+    for i, m in enumerate(owners):
+        groups.setdefault(find(i), []).append(m)
+    return list(groups.values())
 
 
 def enable_context_parallel(model: torch.nn.Module) -> bool:
