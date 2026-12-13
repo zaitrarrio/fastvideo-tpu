@@ -210,3 +210,27 @@ def test_a_new_transformer_partition_evicts_the_loaded_one():
     assert eng._evict_for(ref2va)
     eng.shared = {"transformer_ref": torch.nn.Linear(1, 1)}  # an Omni-style shared transformer_ref
     assert not eng._evict_for(ref2va)
+
+
+def test_pdd_head_copy_into_a_sharded_parameter(tmp_path):
+    """PDD heads are copied into proj_out before each step; under FSDP that
+    weight is a DTensor and a plain copy_ refuses it."""
+    import torch.distributed as dist
+    from torch.distributed.device_mesh import init_device_mesh
+    from torch.distributed.tensor import Shard, distribute_tensor
+
+    own = not dist.is_initialized()
+    if own:
+        dist.init_process_group("gloo", init_method=f"file://{tmp_path}/pg", rank=0, world_size=1)
+    try:
+        mesh = init_device_mesh("cpu", (1,))
+        p = torch.nn.Parameter(distribute_tensor(torch.zeros(4, 3), mesh, [Shard(0)]))
+        v = torch.arange(12, dtype=torch.float32).reshape(4, 3)
+        h3._copy_into(p, v)
+        torch.testing.assert_close(p.data.full_tensor(), v)
+        q = torch.nn.Parameter(torch.zeros(4, 3, dtype=torch.bfloat16))
+        h3._copy_into(q, v)
+        torch.testing.assert_close(q.data, v.bfloat16())
+    finally:
+        if own:
+            dist.destroy_process_group()

@@ -170,6 +170,19 @@ def _scheduler_step_cls():
     return SeededLoopSchedulerStep
 
 
+def _copy_into(param: torch.Tensor, value: torch.Tensor) -> None:
+    """Copy `value` into `param` in place; an FSDP-sharded parameter (a DTensor)
+    gets `value` distributed to its own mesh and placements first."""
+    from torch.distributed.tensor import DTensor, distribute_tensor
+
+    data = param.data
+    if isinstance(data, DTensor):
+        value = distribute_tensor(value.to(data.device, data.dtype), data.device_mesh, data.placements)
+    else:
+        value = value.to(data.device, data.dtype)
+    data.copy_(value)
+
+
 def pdd_denoiser(orig, wide, plan: dict, indices):
     """Wraps a loop denoiser (t2va / fl2va / ref2va class alike): fused PDD heads
     swapped into proj_out / audio_proj_out before each forward; the target rows
@@ -188,8 +201,8 @@ def pdd_denoiser(orig, wide, plan: dict, indices):
             s, e = indices[i], indices[i + 1]
             for head, key in ((tr.proj_out, "video"), (tr.audio_proj_out, "audio")):
                 w, b = fuse_pdd_head(*heads[key], plan[key + "_weights"], s, e)
-                head.weight.data.copy_(w.to(head.weight.device, head.weight.dtype))
-                head.bias.data.copy_(b.to(head.bias.device, head.bias.dtype))
+                _copy_into(head.weight, w)
+                _copy_into(head.bias, b)
             return super().__call__(components, block_state, i, t)
 
     new = PddDenoiser.__new__(PddDenoiser)
