@@ -41,7 +41,11 @@ PY=$W/venv/bin/python
 # A Hugging Face token for gated repos, if the node was given one (vm.py --hf-token-file); never logged.
 HF_TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/fvtpu-hf-token || true)
 [ -n "$HF_TOKEN" ] && export HF_TOKEN && echo "hf token: from metadata" >>$LOG || unset HF_TOKEN
-export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4 HF_HOME=$W/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$W/convert PYTHONUNBUFFERED=1
+# The boot disk is ~97 GB; MiniMax-H3's T2VA weights alone are ~144 GB. On a
+# host with RAM to spare (a v6e-8 has 1.4 TB) the weight caches go to a tmpfs.
+MEM_GB=$(free -g | awk '/^Mem:/ {print $2}'); CACHE=$W
+if [ "$MEM_GB" -ge 600 ]; then mkdir -p $W/ram && mount -t tmpfs -o size=$((MEM_GB / 3))g tmpfs $W/ram && CACHE=$W/ram && echo "weight caches on a $((MEM_GB / 3)) GB tmpfs" >>$LOG; fi
+export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4 HF_HOME=$CACHE/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$CACHE/convert PYTHONUNBUFFERED=1
 step pytest $PY -m pytest -q src/tests -p no:warnings
 step checks bash -c "$PY src/scripts/tpu/checks.py | tee $W/checks.jsonl"
 up $W/checks.jsonl $RUN/
@@ -58,8 +62,8 @@ revisions() {  # the Hub commits used so far, kept across cache prunes
   for d in $HF_HOME/hub/models--*/snapshots/*/; do [ -d "$d" ] || continue; r=${d%/}; n=${r%/snapshots/*}; echo "${n##*/models--} ${r##*/}"; done | sed 's/--/\//' >> $W/revisions.txt
   sort -u -o $W/revisions.txt $W/revisions.txt; up $W/revisions.txt $RUN/
 }
-prune() {  # the boot disk is ~97 GB: drop the weight caches when under 60 GB is free
-  [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ] && { echo "pruning caches: $(df -h / | tail -1)" >>$LOG; rm -rf $HF_HOME/hub $FVTPU_CONVERT_CACHE; }
+prune() {  # drop the weight caches when under 60 GB is free where they live
+  [ "$(df --output=avail -BG $CACHE | tail -1 | tr -dc 0-9)" -lt 60 ] && { echo "pruning caches: $(df -h $CACHE | tail -1)" >>$LOG; rm -rf $HF_HOME/hub $FVTPU_CONVERT_CACHE; }
 }
 PROMPT="A red fox trots through fresh snow in a birch forest at dawn, soft golden light, the camera tracking beside it."
 for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
