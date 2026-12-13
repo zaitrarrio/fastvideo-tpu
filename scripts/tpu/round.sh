@@ -46,7 +46,14 @@ HF_TOKEN=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal
 MEM_GB=$(free -g | awk '/^Mem:/ {print $2}'); CACHE=$W
 if [ "$MEM_GB" -ge 600 ]; then mkdir -p $W/ram && mount -t tmpfs -o size=$((MEM_GB / 3))g tmpfs $W/ram && CACHE=$W/ram && echo "weight caches on a $((MEM_GB / 3)) GB tmpfs" >>$LOG; fi
 export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4 HF_HOME=$CACHE/hf HF_HUB_ENABLE_HF_TRANSFER=0 FVTPU_CONVERT_CACHE=$CACHE/convert PYTHONUNBUFFERED=1
-step pytest $PY -m pytest -q src/tests -p no:warnings
+# Hub trees mirrored into GCS (vm.py --mirror; gated repos without a token): copied
+# next to the caches; FVTPU_WEIGHTS serves a repo from there when its folder exists.
+MIRRORS=$(curl -sf -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/attributes/fvtpu-mirrors || true)
+if [ -n "$MIRRORS" ]; then
+  mkdir -p $CACHE/local; export FVTPU_WEIGHTS=$CACHE/local
+  for m in $MIRRORS; do step "mirror-${m##*/}" gcloud storage cp -r -q "$m" $CACHE/local/; done
+fi
+step pytest env -u FVTPU_WEIGHTS $PY -m pytest -q src/tests -p no:warnings
 step checks bash -c "$PY src/scripts/tpu/checks.py | tee $W/checks.jsonl"
 up $W/checks.jsonl $RUN/
 grep -q '"check": "device", "ok": true' $W/checks.jsonl || finish "no TPU device: generations skipped"
