@@ -529,7 +529,10 @@ class H3Engine(Engine):
             names = [n for n in pipe.pretrained_component_names if n not in have and n not in ("scheduler", "audio_scheduler")]
             base = weights.resolve_parts(self.recipe["base"], names)  # then only the folders this workflow loads
             progress.set("loading", detail=f"loading {workflow}")
-            pipe.load_components(names=names, dtype={"vae": torch.float32, "audio_vae": torch.float32, "default": self.dtype})
+            # diffusers loads each component by the repo id in the modular index, at main unless told:
+            # the recipe's pinned revision keeps it on the snapshot fetched above.
+            rev = weights.Source.parse(self.recipe["base"]).revision
+            pipe.load_components(names=names, dtype={"vae": torch.float32, "audio_vae": torch.float32, "default": self.dtype}, **({"revision": rev} if rev else {}))
             vs, as_ = schedulers(self.recipe)
             pipe.update_components(scheduler=vs, audio_scheduler=as_, **{k: v for k, v in have.items() if k in pipe.component_names})
             self._adapters(pipe, workflow)
