@@ -24,6 +24,6 @@ CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] ||
 export FVTPU_TOKEN=$TOKEN HF_HOME=/opt/fvtpu/hf FVTPU_OUT=/opt/fvtpu/out
 export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libtcmalloc_minimal.so.4
 WARM=@WARM@
-[ "$CHIPS" -gt 1 ] && eval "$(./venv/bin/python -m torch.tpu.distributed)"  # torch_tpu's launch env, before torchrun spawns
+[ "$CHIPS" -gt 1 ] && { set -a; eval "$(./venv/bin/python -m torch.tpu.distributed)"; set +a; }  # torch_tpu's launch env, before torchrun spawns
 nohup ./venv/bin/torchrun --nproc-per-node "$CHIPS" -m fvtpu.cli serve --host 127.0.0.1 --port 8000 ${WARM:+--warm "$WARM"} \
   > /opt/fvtpu/serve.log 2>&1 &

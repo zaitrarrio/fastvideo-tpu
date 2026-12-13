@@ -47,8 +47,8 @@ grep -q '"check": "splash", "ok": true' $W/checks.jsonl || echo "splash check fa
 
 CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] || CHIPS=1
 # torch_tpu's process group reads the slice's addresses and topology from
-# variables it prints; they must be in the environment before torchrun spawns.
-[ "$CHIPS" -gt 1 ] && eval "$($PY -m torch.tpu.distributed)"
+# variables it prints (VAR="..." lines, no `export`); exported before torchrun spawns.
+[ "$CHIPS" -gt 1 ] && { set -a; eval "$($PY -m torch.tpu.distributed)"; set +a; echo "launch env: TORCH_TPU_TOPOLOGY=${TORCH_TPU_TOPOLOGY:-unset} WORLD_SIZE=${WORLD_SIZE:-unset}" >>$LOG; }
 GEN="$PY -m fvtpu.cli generate"; [ "$CHIPS" -gt 1 ] && GEN="$W/venv/bin/torchrun --nproc-per-node $CHIPS -m fvtpu.cli generate"  # one process per chip
 echo "chips: $CHIPS ($GEN)" >>$LOG
 revisions() {  # the Hub commits used so far, kept across cache prunes
@@ -66,7 +66,7 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$tag")
   [ -n "$f" ] && args+=(--frames "$f")
   [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
-  g=$GEN; [[ " ${envargs[*]} " == *" FVTPU_PARALLEL=none "* ]] && g="$PY -m fvtpu.cli generate"  # one process, one chip (a v5p chip holds any model)
+  g=$GEN; [[ " ${envargs[*]} " == *" FVTPU_PARALLEL=none "* ]] && g="env -u WORLD_SIZE -u NODE_RANK $PY -m fvtpu.cli generate"  # one process, one chip (a v5p chip holds any model)
   step "gen-$tag" env "${envargs[@]}" bash -c "$g ${args[*]@Q} > $W/out/$tag.json"
   up $W/out/$tag.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
