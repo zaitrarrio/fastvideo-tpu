@@ -10,12 +10,35 @@
 - **Run:** `torchrun --nproc-per-node 8`, `FVTPU_PARALLEL=fsdp`: the DiT and
   the text connectors sharded; the video / audio VAEs and the vocoder
   replicated; Gemma 3 12B (the text encoder) as noted per row.
-- Seed 7, the fox prompt, two runs per process; the table gives the second
-  (warm) run. Runs `20261213-0424-ltx` (code 1dcd8b1, connectors
+- Seed 7, the fox prompt, two runs per process; the tables give the second
+  (warm) run. Host-CPU runs `20261213-0424-ltx` (code 1dcd8b1, connectors
   replicated: `ltx25-rs`) and `20261213-0521-ltx` (code ccf3676, connectors
   sharded: the two distilled models).
 
-## Results (Gemma on the host CPU, `FVTPU_TEXT_DEVICE=cpu`)
+## Results (round 8: run `20261213-0622-ltx`, code 74fec72)
+
+Every generation under `no_grad`; Gemma streamed layer by layer from the
+host (`text_device` "stream") unless marked sharded (FSDP over the chips,
+now the default on several chips).
+
+| model | output | Gemma | warm total | encode | denoise | first run (load) |
+|---|---|---|---|---|---|---|
+| `ltx25-rs` (one stage, 8 steps, the VAE) | 121 frames 832×480, 48 kHz audio | sharded | 14.0 s | 0.66 s | 12.4 s | 51.8 s (26.0 s) |
+| `ltx25-rs` | same | streamed | 28.0 s | 6.6 s | 20.5 s | 84.8 s (21.3 s) |
+| `ltx25-distill-sol-nvfp4-taehv` (two stages, TAEHV, dense bf16 for SOL / NVFP4) | 121 frames 832×480, audio | streamed | 22.7 s | 5.8 s | 15.4 s | 81.0 s (19.5 s) |
+| `ltx25-distill-dense` (two stages, 8 + 3 steps, ×2 upsampler) | 121 frames 1280×704, audio | streamed | 37.0 s | 5.5 s | 29.8 s | 90.8 s (20.2 s) |
+
+- All clips are clean: the fox trotting through snow between birches at
+  sunset, the camera tracking it; the same scene as the host-CPU runs below.
+  Audio present (mean −23 to −26 dB, peak −7 to −11 dB; not listened to).
+- `denoise_s` is synced; the per-step times in the JSON are not device times
+  (TorchTPU runs work lazily and the steps are not synced).
+- Memory (rank 0): 9.5 GB allocated after loading with Gemma streamed;
+  the two-stage 1280×704 job peaked at the chip's 32 GB in round 6.
+- The distilled models with Gemma sharded have not been timed.
+
+## Earlier: Gemma on the host CPU (rounds 4 and 6, `FVTPU_TEXT_DEVICE=cpu`)
+
 
 | model | output | warm total | of which the Gemma encode |
 |---|---|---|---|
@@ -42,8 +65,10 @@
 2. diffusers' `apply_split_rotary_emb` ends in a `reshape` of a transposed
    tensor that TorchTPU's compiler lowers as a `view` (a contiguous copy,
    `ltx.split_rotary_emb`).
-3. Gemma sharded on the chips: its encode left ~20 GB of gathered layers
-   allocated (30.8 GB after one encode, a sync after every layer did not
-   help), so the DiT ran out of HBM. On the host CPU an encode takes
-   ~127-131 s.
+3. The prompt encode ran with autograd on (diffusers' `encode_prompt`
+   is called directly, outside the pipeline's `no_grad`): the embeddings
+   kept Gemma's graph alive, ~20 GB per chip after one encode (30.8 GB in
+   all, sharded or streamed alike), and the DiT ran out of HBM. The worker
+   now runs every generation under `no_grad`. On the host CPU an encode
+   takes ~127-131 s.
 4. The connectors (6.3 GB) were copied onto every chip; now sharded.

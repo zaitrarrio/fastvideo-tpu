@@ -57,8 +57,11 @@ file.
 
 - Ten wan / causal models have run on one v6e chip on real weights
   (`docs/runs/2026-12-13-*`); `h3-turbo4` has run on a v6e-8 (FSDP over
-  eight chips, `docs/runs/2026-12-13-v6e8-h3`); the ltx engine and the other
-  h3 workflows have not run on a TPU.
+  eight chips, `docs/runs/2026-12-13-v6e8-h3`), and `ltx25-rs`,
+  `ltx25-distill-dense`, `ltx25-distill-sol-nvfp4-taehv` on a v6e-8
+  (`docs/runs/2026-12-13-v6e8-ltx`); the other ltx / h3 models have not.
+- Engines generate under `no_grad` (the worker). Gemma: sharded on several
+  chips, streamed from the host on one (`text_device`).
 - TPU VMs cost money: create one only with the owner's approval, always with
   `--hours` (the deadline label + startup `shutdown`), and delete it when
   done (`vm.py delete` / `reap`).

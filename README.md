@@ -27,8 +27,10 @@ What each model runs, and where it differs from the GPU build, is in
 real weights with clean clips (`docs/runs/2026-12-13-*`; for example FastWan
 1.3B, 81 frames at 832×480, in 4.3 s warm). H3 Turbo (`h3-turbo4`) has run
 on a v6e-8 with FSDP over eight chips: 124 frames at 832×480 with audio in
-29 s warm (`docs/runs/2026-12-13-v6e8-h3`). The LTX models and the other H3
-workflows have not run on a TPU yet. Per-model status is in
+29 s warm (`docs/runs/2026-12-13-v6e8-h3`), and three LTX-2.5 models on a
+v6e-8 (`ltx25-rs` 121 frames at 832×480 with audio in 14 s warm,
+`docs/runs/2026-12-13-v6e8-ltx`). The other H3 workflows and LTX models have
+not run on a TPU yet. Per-model status is in
 [`docs/models.md`](docs/models.md); `docs/runbook.md` describes a TPU round,
 which costs money.
 
