@@ -525,7 +525,14 @@ class H3Engine(Engine):
         else:
             base = weights.resolve_parts(self.recipe["base"])  # configs first: the pipeline names its components
             pipe = blocks.init_pipeline(str(base))
-            have = self.shared
+            # One copy of each component across workflows: t2va and fl2va share
+            # the 66 GB transformer (a second copy ran the chips out of HBM).
+            have = dict(self.shared)
+            for other in self.pipes.values():
+                for n in other.component_names:
+                    m = getattr(other, n, None)
+                    if isinstance(m, torch.nn.Module):  # models only, not guiders / processors
+                        have.setdefault(n, m)
             names = [n for n in pipe.pretrained_component_names if n not in have and n not in ("scheduler", "audio_scheduler")]
             base = weights.resolve_parts(self.recipe["base"], names)  # then only the folders this workflow loads
             progress.set("loading", detail=f"loading {workflow}")
