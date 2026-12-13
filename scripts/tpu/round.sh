@@ -80,6 +80,21 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$tag")
   [ -n "$f" ] && args+=(--frames "$f")
   [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
+  # FV_TASK / FV_FIRST / FV_LAST / FV_REF / FV_AUDIO become CLI inputs (files
+  # from src/scripts/tpu/assets); every other VAR=V is the job's environment.
+  envs2=()
+  for kv in "${envargs[@]}"; do
+    k=${kv%%=*}; v=${kv#*=}; a=$W/src/scripts/tpu/assets/$v
+    case $k in
+      FV_TASK) args+=(--task "$v") ;;
+      FV_FIRST) args+=(--first-image "$a") ;;
+      FV_LAST) args+=(--last-image "$a") ;;
+      FV_REF) args+=(--reference "$a") ;;
+      FV_AUDIO) args+=(--audio "$a") ;;
+      *) envs2+=("$kv") ;;
+    esac
+  done
+  envargs=("${envs2[@]}")
   g=$GEN; [[ " ${envargs[*]} " == *" FVTPU_PARALLEL=none "* ]] && g="env -u WORLD_SIZE -u NODE_RANK $PY -m fvtpu.cli generate"  # one process, one chip (a v5p chip holds any model)
   # A rank that fails while the others wait in a collective hangs the job: cap it.
   step "gen-$tag" timeout -k 60 ${GEN_TIMEOUT_S:-1800} env "${envargs[@]}" bash -c "$g ${args[*]@Q} > $W/out/$tag.json"

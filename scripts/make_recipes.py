@@ -183,6 +183,46 @@ MODELS = {
 KNOB_IDS = ["h3.steps", "fw.cache_frames", "fw.sink_frames", "fv.steps", "fv.guidance", "fv.fps", "fv.reference_strength"]
 
 
+# Every Hub source pinned to a full commit (tests/test_recipes.py). The ones
+# that ran on a TPU are pinned at the revision the run recorded
+# (docs/runs/2026-12-13-*); the others at the Hub's head on 2026-12-13.
+PINS = {
+    "Wan-AI/Wan2.1-T2V-1.3B-Diffusers": "0fad780a534b6463e45facd96134c9f345acfa5b",
+    "Wan-AI/Wan2.2-TI2V-5B-Diffusers": "b8fff7315c768468a5333511427288870b2e9635",
+    "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers": "3e187042a324f6f5fb68fd22110a78725253de8f",
+    "gdhe17/Self-Forcing": "2f8b779212da279d212c22a509b66ad6552f350e",
+    "Efficient-Large-Model/LongLive-2.0-5B": "8521079b863720a57c1a8d9b19c8d9e6ccb04c0f",
+    "FastVideo/FastWan2.1-T2V-1.3B-Diffusers": "25e7ed7f41fd8ce2fdd108688c65e8caf0ce3aef",
+    "FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA": "f509e629374cac104e7f62daecce6d1488a3041d",
+    "FastVideo/FastVideo-FastH3-Omni-8-Step-V1": "53e0d26a1691aa473b6262d8196a8feb2c297df0",
+    "FastVideo/FastVideo-FastH3-Trim-8-Step": "9edcb6511d5ff8dd1579e8eec8afee77e098b8d8",
+    "FastVideo/FastVideo-FastH3-8-Step-V2": "3da2ddfe1954d9cda4c05b643dc0f26007a655c5",
+    "Efficient-Large-Model/LongLive-Plug-MiniMax-H3-cfg": "de1f4e8c7310917a7bf0417ff041abb8bb7b0927",
+    "Efficient-Large-Model/LongLive-Plug-MiniMax-H3-few-step": "b3686f432d3f20d6d6462a91d4c09ba7f189c0a2",
+    "Pika-Labs/Pika-H3-Flex": "ca45d99f9b1d1859ffb9dc1cd6bfaaa994257f56",
+    "Wan-AI/Wan2.1-T2V-14B-Diffusers": "38ec498cb3208fb688890f8cc7e94ede2cbd7f68",
+    "Efficient-Large-Model/LongLive-Plug-Wan2.1-T2V-14B-cfg": "32b8aa3d1db3d178a9c82f3731cc917a34fb7693",
+    "Efficient-Large-Model/LongLive-Plug-Wan2.1-T2V-14B-few-step": "f125af0533b94e2cee0163a7a42bb736d59a1d37",
+    "wlsaidhi/SFWan2.1-T2V-1.3B-Diffusers": "4b44356635ae5e927ca552a220f768022be76004",
+    "xzxxntxdy/History-Forcing": "8604aafe4fada0311c7f5a993e7e620473c8e7ac",
+    "Efficient-Large-Model/LongLive-1.3B": "cda9138d93872ef109d9a74c270184eb3a5acc6e",
+    "Lightricks/LTX-2.5-22b-IC-LoRA-Ingredients": "e7ab724d46630b9f8b974c7ed807826ab040f4e6",
+}
+
+
+def pin(o):
+    """Fill in the revision of every Hub source that names none."""
+    if isinstance(o, dict):
+        if "repo" in o and not o.get("revision"):
+            o["revision"] = PINS[o["repo"]]
+        for v in o.values():
+            pin(v)
+    elif isinstance(o, list):
+        for v in o:
+            pin(v)
+    return o
+
+
 def main():
     studio = json.loads((ROOT / "catalog" / "studio-catalog.json").read_text())
     knobs = {}
@@ -192,7 +232,7 @@ def main():
     knobs["h3.steps"]["help"] = "Forwards on the uniform Euler ladder."
     models = {}
     for mid, r in MODELS.items():
-        r = copy.deepcopy(r)
+        r = pin(copy.deepcopy(r))
         if r.get("text_layers") is None:
             r.pop("text_layers", None)
         models[mid] = r
