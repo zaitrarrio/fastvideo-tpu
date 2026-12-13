@@ -46,13 +46,15 @@ grep -q '"check": "device", "ok": true' $W/checks.jsonl || finish "no TPU device
 grep -q '"check": "splash", "ok": true' $W/checks.jsonl || { export FVTPU_SPLASH=0; echo "splash failed: generations use SDPA (FVTPU_SPLASH=0)" >>$LOG; }
 
 PROMPT="A red fox trots through fresh snow in a birch forest at dawn, soft golden light, the camera tracking beside it."
-for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH]]
-  IFS=: read -r m f wh <<<"$spec"
-  args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$m")
+for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
+  IFS=: read -r m f wh envs <<<"$spec"
+  tag=$m; envargs=()
+  [ -n "$envs" ] && { IFS=, read -ra envargs <<<"$envs"; tag="$m-$(echo "$envs" | tr ',=' '--' | tr 'A-Z' 'a-z')"; }
+  args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$tag")
   [ -n "$f" ] && args+=(--frames "$f")
   [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
-  step "gen-$m" bash -c "$PY -m fvtpu.cli generate ${args[*]@Q} > $W/out/$m.json"
-  up $W/out/$m.json $RUN/out/
-  find $W/out -name '*.mp4' -newer $W/alive.txt -path "*$m*" -exec gcloud storage cp -q {} $RUN/out/$m/ \; 2>/dev/null
+  step "gen-$tag" env "${envargs[@]}" bash -c "$PY -m fvtpu.cli generate ${args[*]@Q} > $W/out/$tag.json"
+  up $W/out/$tag.json $RUN/out/
+  find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
 done
 finish "round complete"
