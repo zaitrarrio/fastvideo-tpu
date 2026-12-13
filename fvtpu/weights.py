@@ -57,7 +57,10 @@ def resolve(src: Source | dict | str, *, download: bool = True) -> Path:
     from huggingface_hub import snapshot_download
 
     def fetch() -> Path:
-        return Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+        p = Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+        if not p.is_dir():  # the globs matched nothing at this revision
+            raise FileNotFoundError(f"{src.repo}@{src.revision}: no file matches {list(src.allow)}")
+        return p
 
     return _rank0_first(fetch)
 
