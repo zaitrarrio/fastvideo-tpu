@@ -46,6 +46,9 @@ grep -q '"check": "device", "ok": true' $W/checks.jsonl || finish "no TPU device
 grep -q '"check": "splash", "ok": true' $W/checks.jsonl || echo "splash check failed (generations use SDPA unless FVTPU_SPLASH=1)" >>$LOG
 
 CHIPS=$(ls /dev/vfio 2>/dev/null | grep -c '^[0-9]'); [ "${CHIPS:-0}" -ge 1 ] || CHIPS=1
+# torch_tpu's process group reads the slice's addresses and topology from
+# variables it prints; they must be in the environment before torchrun spawns.
+[ "$CHIPS" -gt 1 ] && eval "$($PY -m torch.tpu.distributed)"
 GEN="$PY -m fvtpu.cli generate"; [ "$CHIPS" -gt 1 ] && GEN="$W/venv/bin/torchrun --nproc-per-node $CHIPS -m fvtpu.cli generate"  # one process per chip
 echo "chips: $CHIPS ($GEN)" >>$LOG
 revisions() {  # the Hub commits used so far, kept across cache prunes
