@@ -66,7 +66,8 @@ for spec in @MODELS@; do  # MODEL[:FRAMES[:WxH[:VAR=V,VAR=V]]]
   args=(--model "$m" --prompt "$PROMPT" --seed 7 --repeat 2 --out $W/out --name "$tag")
   [ -n "$f" ] && args+=(--frames "$f")
   [ -n "$wh" ] && args+=(--width "${wh%x*}" --height "${wh#*x}")
-  step "gen-$tag" env "${envargs[@]}" bash -c "$GEN ${args[*]@Q} > $W/out/$tag.json"
+  g=$GEN; [[ " ${envargs[*]} " == *" FVTPU_PARALLEL=none "* ]] && g="$PY -m fvtpu.cli generate"  # one process, one chip (a v5p chip holds any model)
+  step "gen-$tag" env "${envargs[@]}" bash -c "$g ${args[*]@Q} > $W/out/$tag.json"
   up $W/out/$tag.json $RUN/out/
   find $W/out -name '*.mp4' -newer $W/alive.txt -path "*/$tag-[0-9]*/*" -exec gcloud storage cp -q {} $RUN/out/$tag/ \; 2>/dev/null
   revisions; prune
