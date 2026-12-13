@@ -30,6 +30,7 @@ finish() {  # record why, upload, delete this node (its service account may); th
   exit 0
 }
 echo "alive $(date -u +%FT%TZ) $(hostname)" >$W/alive.txt; up $W/alive.txt $RUN/
+( while sleep 60; do up $LOG $RUN/; done ) &  # the log mid-step, every minute
 
 step system bash -c 'uname -a; nproc; free -g | head -2; df -h / | tail -1; ls /dev/vfio /dev/accel* 2>/dev/null'
 step apt bash -c 'apt-get update -qq && apt-get install -y -qq ffmpeg git google-perftools >/dev/null'
