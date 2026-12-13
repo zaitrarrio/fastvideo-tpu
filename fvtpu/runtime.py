@@ -214,6 +214,35 @@ def _tied_groups(model: torch.nn.Module, inside: set[int]) -> list[list[torch.nn
     return list(groups.values())
 
 
+def stream_blocks(model: torch.nn.Module, dev: torch.device) -> torch.nn.Module:
+    """Keep a model's block weights on the host and copy each block to `dev`
+    just before it runs, dropping the copy after it (a sync first, so TorchTPU's
+    lazy graph is done with it). Everything outside the block stacks moves to
+    `dev`. For an encoder run once per prompt that is too big to sit beside the
+    DiT: Gemma 3 12B under FSDP left its gathered layers allocated on TorchTPU
+    (30.8 of 32 GB after one encode); streamed it holds one layer, ~0.45 GB."""
+    blocks = [b for bl in block_lists(model) for b in bl]
+    inside = {id(t) for b in blocks for t in list(b.parameters()) + list(b.buffers())}
+    for t in list(model.parameters()) + list(model.buffers()):
+        if id(t) not in inside:
+            t.data = t.data.to(dev)
+    for block in blocks:
+        host = [(t, t.data) for t in list(block.parameters()) + list(block.buffers())]
+
+        def up(_m, _args, host=host):
+            for t, h in host:
+                t.data = h.to(dev, non_blocking=True)
+
+        def down(_m, _args, _out, host=host):
+            sync(dev)
+            for t, h in host:
+                t.data = h
+
+        block.register_forward_pre_hook(up)
+        block.register_forward_hook(down)
+    return model
+
+
 def sync_after_blocks(model: torch.nn.Module, dev: torch.device) -> int:
     """Materialize after every block of a sharded model on TPU. TorchTPU runs
     eager ops lazily, so FSDP's freed all-gathers stay alive until the next

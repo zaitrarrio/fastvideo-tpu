@@ -33,6 +33,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
+import os
 import time
 
 import numpy as np
@@ -321,12 +322,19 @@ class LtxEngine(Engine):
         p = self.pipe
         Euler, _ = _scheduler_classes()
         p.scheduler = Euler.from_config(p.scheduler.config)
-        self.text_dev = runtime.text_device(self.dev, r.get("text_device"))
-        if p.text_encoder is not None and self.text_dev != self.dev:
-            p.text_encoder.to(self.text_dev)  # Gemma 3 12B stays on the host
-        elif p.text_encoder is not None:
-            runtime.place(p.text_encoder, self.dev)
-            runtime.sync_after_blocks(p.text_encoder, self.dev)
+        # Gemma 3 12B (24 GB): streamed layer by layer from the host on TPU
+        # (`text_device` "stream", the default there), or kept on the host
+        # ("cpu": ~130 s an encode on a v6e-8 host), or sharded ("tpu").
+        mode = os.environ.get("FVTPU_TEXT_DEVICE") or r.get("text_device") or ("stream" if runtime.is_tpu(self.dev) else "tpu")
+        self.text_dev = torch.device("cpu") if mode == "cpu" else self.dev
+        if p.text_encoder is not None:
+            if mode == "cpu":
+                p.text_encoder.to("cpu")
+            elif mode == "stream":
+                runtime.stream_blocks(p.text_encoder, self.dev)
+            else:
+                runtime.place(p.text_encoder, self.dev)
+                runtime.sync_after_blocks(p.text_encoder, self.dev)
         # The connectors are 6.3 GB in bf16: sharded like the DiT, not copied
         # onto every chip.
         for name in ("transformer", "connectors"):

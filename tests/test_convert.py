@@ -110,3 +110,31 @@ def test_tied_groups_put_shared_parameters_in_one_unit():
     groups = _tied_groups(m, set())
     names = [[n for n, x in m.named_modules() if x in g] for g in groups]
     assert names == [["model.embed_tokens", "lm_head"], ["model.norm"]]
+
+
+def test_stream_blocks_runs_like_the_model_and_keeps_host_weights():
+    import torch
+    import torch.nn as nn
+
+    from fvtpu.runtime import stream_blocks
+
+    class M(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.embed = nn.Embedding(10, 8)
+            self.layers = nn.ModuleList([nn.Linear(8, 8) for _ in range(3)])
+
+        def forward(self, ids):
+            h = self.embed(ids)
+            for layer in self.layers:
+                h = layer(h)
+            return h
+
+    torch.manual_seed(0)
+    m = M()
+    ids = torch.arange(5)[None]
+    ref = m(ids).detach()
+    host = [p.data_ptr() for p in m.layers.parameters()]
+    stream_blocks(m, torch.device("cpu"))
+    assert torch.equal(m(ids).detach(), ref)
+    assert [p.data_ptr() for p in m.layers.parameters()] == host
