@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # -- sources ---------------------------------------------------------------
 H3_BASE = {"repo": "MiniMaxAI/MiniMax-H3", "revision": "42ed227ee7df40d41602854ae760620d6eb651fe"}
-TURBO = {"repo": "lightx2v/Minimax-h3-Turbo", "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f"}
+TURBO = {"repo": "lightx2v/Minimax-h3-Turbo", "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e"}  # 3ec17a32 (the h3-turbo4 run) lacks the 8-step v1.2 file
 FASTH3_V2 = {"repo": "FastVideo/FastVideo-FastH3-8-Step-V2"}
 PREVIEW_LORA = {"repo": "FastVideo/FastVideo-FastH3-4-step-Preview-v1-LoRA"}
 LTX_BASE = {"repo": "Lightricks/LTX-2.5-Diffusers", "revision": "426936f8b22dc28e4def61e515478b0b7e4a53cc"}

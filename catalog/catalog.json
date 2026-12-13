@@ -584,7 +584,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_fl2v_turbo_4step_v1.0_768p_bf16.safetensors"
       ],
@@ -678,7 +678,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors"
       ],
@@ -773,7 +773,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_fl2v_turbo_8step_v1.2_768p_bf16.safetensors"
       ],
@@ -867,7 +867,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_ref2v_turbo_8step_v1.0_768p_bf16.safetensors"
       ],
@@ -2013,7 +2013,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_ref2v_turbo_4step_v0.1_bf16.safetensors"
       ],
@@ -2387,7 +2387,7 @@
     "adapters": [
      {
       "repo": "lightx2v/Minimax-h3-Turbo",
-      "revision": "3ec17a324ced54151364f24f8b5fb6bf7e26414f",
+      "revision": "ff0edf44b7a96e1b1b4a0c84287dfe9f6a7d133e",
       "allow": [
        "minimax_h3_fl2v_turbo_4step_v1.2_768p_bf16.safetensors"
       ],
