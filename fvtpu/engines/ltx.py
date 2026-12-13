@@ -322,10 +322,12 @@ class LtxEngine(Engine):
         p = self.pipe
         Euler, _ = _scheduler_classes()
         p.scheduler = Euler.from_config(p.scheduler.config)
-        # Gemma 3 12B (24 GB): streamed layer by layer from the host on TPU
-        # (`text_device` "stream", the default there), or kept on the host
-        # ("cpu": ~130 s an encode on a v6e-8 host), or sharded ("tpu").
-        mode = os.environ.get("FVTPU_TEXT_DEVICE") or r.get("text_device") or ("stream" if runtime.is_tpu(self.dev) else "tpu")
+        # Gemma 3 12B (24 GB): sharded over the chips ("tpu", the default on
+        # several chips: 0.7 s an encode on a v6e-8), streamed layer by layer
+        # from the host ("stream", the default on one chip: 6.6 s), or kept
+        # on the host ("cpu": ~130 s).
+        multi = runtime.is_tpu(self.dev) and runtime.world_size() > 1
+        mode = os.environ.get("FVTPU_TEXT_DEVICE") or r.get("text_device") or ("stream" if runtime.is_tpu(self.dev) and not multi else "tpu")
         self.text_dev = torch.device("cpu") if mode == "cpu" else self.dev
         if p.text_encoder is not None:
             if mode == "cpu":
