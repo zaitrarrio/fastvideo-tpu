@@ -247,6 +247,10 @@ def report_memory(tag: str, modules: dict) -> None:
     total = ""
     try:
         total = f"; allocated {torch.accelerator.memory_allocated() / 1e9:.2f} GB"
+        stats = torch.accelerator.memory_stats()
+        keep = {k: v for k, v in stats.items() if any(w in k for w in ("limit", "reserved", "peak", "total"))}
+        if keep:
+            total += f"; stats {keep}"
     except Exception:  # noqa: BLE001 - not every backend reports it
         pass
     log.info("%s on chip: %s%s", tag, ", ".join(parts), total)

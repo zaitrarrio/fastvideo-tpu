@@ -327,9 +327,13 @@ class LtxEngine(Engine):
         elif p.text_encoder is not None:
             runtime.place(p.text_encoder, self.dev)
             runtime.sync_after_blocks(p.text_encoder, self.dev)
-        if p.transformer is not None:
-            runtime.place(p.transformer, self.dev)
-        for name in ("connectors", "vae", "audio_vae", "vocoder"):
+        # The connectors are 6.3 GB in bf16: sharded like the DiT, not copied
+        # onto every chip.
+        for name in ("transformer", "connectors"):
+            m = getattr(p, name, None)
+            if m is not None:
+                runtime.place(m, self.dev)
+        for name in ("vae", "audio_vae", "vocoder"):
             m = getattr(p, name, None)
             if m is not None:
                 m.to(self.dev)
