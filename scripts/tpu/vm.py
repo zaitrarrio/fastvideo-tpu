@@ -96,7 +96,13 @@ def create(a: argparse.Namespace) -> None:
         body["serviceAccount"] = {"email": a.service_account, "scope": ["https://www.googleapis.com/auth/cloud-platform"]}
     if a.disk_gb:
         body["dataDisks"] = []  # weights go to the boot disk's HF cache; attach a PD here for a persistent cache
-    op = call("POST", f"{API}/projects/{a.project}/locations/{a.zone}/nodes?nodeId={name}", body)
+    api = API
+    if a.boot_disk_gb:
+        # Only v2alpha1 sizes the boot disk (the image's is ~97 GB; MiniMax-H3's
+        # T2VA components alone are ~144 GB). The HF cache lives on it.
+        body["bootDiskConfig"] = {"diskSizeGb": str(a.boot_disk_gb)}
+        api = API.replace("/v2", "/v2alpha1")
+    op = call("POST", f"{api}/projects/{a.project}/locations/{a.zone}/nodes?nodeId={name}", body)
     print(json.dumps({"name": name, "operation": op.get("name")}, indent=2))
     Path("tpu-vm.json").write_text(json.dumps({"project": a.project, "zone": a.zone, "name": name, "deadline": body["labels"]["deadline"]}))
 
@@ -144,6 +150,7 @@ def main() -> int:
             p.add_argument("--ref", default="main", help="git ref of fastvideo-tpu to install")
             p.add_argument("--warm", help="model id to load at boot")
             p.add_argument("--disk-gb", type=int, default=0)
+            p.add_argument("--boot-disk-gb", type=int, default=0, help="boot disk size (v2alpha1 API); the weight cache is on it")
             p.add_argument("--script", default="startup.sh", choices=["startup.sh", "round.sh"], help="serve, or run a test round")
             p.add_argument("--run", help="round.sh: gs:// folder for logs, timings and clips")
             p.add_argument("--models", nargs="*", help="round.sh: MODEL[:FRAMES[:WxH[:VAR=V,…]]] …")

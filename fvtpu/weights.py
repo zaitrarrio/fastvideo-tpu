@@ -12,7 +12,9 @@ GPU formats with no TPU kernel.
 
 from __future__ import annotations
 
+import dataclasses
 import os
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,6 +57,18 @@ def resolve(src: Source | dict | str, *, download: bool = True) -> Path:
     from huggingface_hub import snapshot_download
 
     return Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+
+
+# The small files of a diffusers repo: every config and index (any depth),
+# tokenizer and processor files. With `resolve_parts` a pipeline repo is
+# fetched component by component (MiniMax-H3: 355 GB in all, ~144 GB for T2VA).
+META = ("*.json", "*.txt", "*.model", "tokenizer/*", "processor/*")
+
+
+def resolve_parts(src: Source | dict | str, parts: Iterable[str] = ()) -> Path:
+    """A diffusers repo's small files plus the named component folders only."""
+    src = src if isinstance(src, Source) else Source.parse(src)
+    return resolve(dataclasses.replace(src, allow=META + tuple(f"{p}/*" for p in parts)))
 
 
 def _fetch_url(src: Source, name: str) -> Path:

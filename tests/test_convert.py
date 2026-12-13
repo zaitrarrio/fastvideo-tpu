@@ -35,3 +35,31 @@ def test_merge_lora_state_refuses_unknown_keys():
     tr = tiny_wan_transformer()
     with pytest.raises(KeyError, match="neither"):
         convert.merge_lora_state(tr, {"diffusion_model.blocks.0.self_attn.q.weight": torch.zeros(1)})
+
+
+def test_resolve_parts_fetches_configs_and_named_components_only(monkeypatch):
+    import fnmatch
+    import sys
+    import types
+
+    from fvtpu import weights
+
+    seen = {}
+
+    def fake_snapshot_download(repo, revision=None, allow_patterns=None):
+        seen.update(repo=repo, revision=revision, allow=allow_patterns)
+        return "/hub/snap"
+
+    monkeypatch.delenv("FVTPU_WEIGHTS", raising=False)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=fake_snapshot_download))
+    weights.resolve_parts({"repo": "o/r", "revision": "a" * 40}, ["transformer", "vae"])
+    assert seen["repo"] == "o/r" and seen["revision"] == "a" * 40
+
+    def fetched(path):
+        return any(fnmatch.fnmatch(path, p) for p in seen["allow"])
+
+    for f in ["model_index.json", "transformer/config.json", "transformer/diffusion_pytorch_model-00001-of-00016.safetensors",
+              "vae/diffusion_pytorch_model.safetensors", "text_encoder/config.json", "tokenizer/tokenizer.json", "scheduler/scheduler_config.json"]:
+        assert fetched(f), f
+    for f in ["text_encoder/model-00001-of-00023.safetensors", "Ref2VA/transformer/x.safetensors", "transformer_ref/y.safetensors"]:
+        assert not fetched(f), f

@@ -504,7 +504,7 @@ class H3Engine(Engine):
         if tl:
             from transformers import AutoConfig, Qwen3VLForConditionalGeneration
 
-            base = weights.resolve(r["base"])
+            base = weights.resolve_parts(r["base"], ["text_encoder"])
             cfg = AutoConfig.from_pretrained(str(base), subfolder="text_encoder")
             cfg.text_config.num_hidden_layers = int(tl)  # keep hidden_states[50] exact: 51 layers, not 50
             out["text_encoder"] = Qwen3VLForConditionalGeneration.from_pretrained(str(base), subfolder="text_encoder", config=cfg, torch_dtype=self.dtype)
@@ -523,10 +523,11 @@ class H3Engine(Engine):
             comps.update(scheduler=vs, audio_scheduler=as_)
             pipe.update_components(**{k: v for k, v in comps.items() if k in pipe.component_names})
         else:
-            base = weights.resolve(self.recipe["base"])
+            base = weights.resolve_parts(self.recipe["base"])  # configs first: the pipeline names its components
             pipe = blocks.init_pipeline(str(base))
             have = self.shared
             names = [n for n in pipe.pretrained_component_names if n not in have and n not in ("scheduler", "audio_scheduler")]
+            base = weights.resolve_parts(self.recipe["base"], names)  # then only the folders this workflow loads
             progress.set("loading", detail=f"loading {workflow}")
             pipe.load_components(names=names, dtype={"vae": torch.float32, "audio_vae": torch.float32, "default": self.dtype})
             vs, as_ = schedulers(self.recipe)
