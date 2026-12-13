@@ -50,6 +50,13 @@ def follow(handle) -> None:  # noqa: ANN001 - Worker.run_local
             log.exception("rank %d: job failed", runtime.rank())
 
 
+def barrier() -> None:
+    """All ranks, over the CPU control group (no TPU work involved)."""
+    import torch.distributed as dist
+
+    dist.barrier(group=_control_group())
+
+
 def stop() -> None:
     if active() and runtime.is_main():
         broadcast(_STOP)

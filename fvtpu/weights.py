@@ -56,7 +56,28 @@ def resolve(src: Source | dict | str, *, download: bool = True) -> Path:
         raise FileNotFoundError(f"{src.repo} is not on this machine (FVTPU_WEIGHTS={root})")
     from huggingface_hub import snapshot_download
 
-    return Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+    def fetch() -> Path:
+        return Path(snapshot_download(src.repo, revision=src.revision, allow_patterns=list(src.allow) or None))
+
+    return _rank0_first(fetch)
+
+
+def _rank0_first(fetch):
+    """Under torchrun, rank 0 downloads while the others wait, then they read
+    its cache (eight ranks fetching at once drew 429s from the Hub)."""
+    from . import runtime
+
+    if runtime.world_size() <= 1:
+        return fetch()
+    from . import spmd
+
+    if runtime.is_main():
+        try:
+            return fetch()
+        finally:
+            spmd.barrier()
+    spmd.barrier()
+    return fetch()
 
 
 # The small files of a diffusers repo: every config and index (any depth),

@@ -164,12 +164,19 @@ def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -
     from torch.distributed.fsdp import fully_shard
 
     mesh = init_device_mesh(device().type, (world_size(),))
-    done: set[int] = set()
+    inside: set[int] = set()
     for blocks in block_lists(model, names):
         for block in blocks:
-            if id(block) not in done:
+            if id(block) not in inside:
                 fully_shard(block, mesh=mesh, reshard_after_forward=True)
-                done.add(id(block))
+                inside.update(id(m) for m in block.modules())
+    # Every other module that owns parameters gets a unit of its own, so that a
+    # caller reaching past the root (diffusers calls Qwen3-VL's embedding
+    # directly) still finds its weights gathered.
+    for m in list(model.modules()):
+        if m is not model and id(m) not in inside and any(True for _ in m.parameters(recurse=False)):
+            fully_shard(m, mesh=mesh, reshard_after_forward=True)
+            inside.update(id(x) for x in m.modules())
     fully_shard(model, mesh=mesh, reshard_after_forward=True)
     return model
 
