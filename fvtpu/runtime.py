@@ -214,6 +214,29 @@ def _tied_groups(model: torch.nn.Module, inside: set[int]) -> list[list[torch.nn
     return list(groups.values())
 
 
+def report_memory(tag: str, modules: dict) -> None:
+    """Log what each module holds on this rank's chip (local shards only) and,
+    where the backend reports it, the allocator's total. Rank 0 only."""
+    if rank() != 0:
+        return
+    parts = []
+    for name, m in modules.items():
+        if m is None:
+            continue
+        n = 0
+        for t in list(m.parameters()) + list(m.buffers()):
+            local = t.to_local() if hasattr(t, "to_local") else t
+            if local.device.type != "cpu":
+                n += local.numel() * local.element_size()
+        parts.append(f"{name} {n / 1e9:.2f} GB")
+    total = ""
+    try:
+        total = f"; allocated {torch.accelerator.memory_allocated() / 1e9:.2f} GB"
+    except Exception:  # noqa: BLE001 - not every backend reports it
+        pass
+    log.info("%s on chip: %s%s", tag, ", ".join(parts), total)
+
+
 def enable_context_parallel(model: torch.nn.Module) -> bool:
     """diffusers' Ulysses context parallelism, when the model supports it."""
     if not init_distributed() or not hasattr(model, "enable_parallelism"):

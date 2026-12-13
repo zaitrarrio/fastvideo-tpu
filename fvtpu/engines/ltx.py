@@ -290,14 +290,18 @@ class LtxEngine(Engine):
         p = self.pipe
         Euler, _ = _scheduler_classes()
         p.scheduler = Euler.from_config(p.scheduler.config)
-        for name in ("text_encoder", "transformer"):
-            m = getattr(p, name, None)
-            if m is not None:
-                runtime.place(m, self.dev)
+        self.text_dev = runtime.text_device(self.dev, r.get("text_device"))
+        if p.text_encoder is not None and self.text_dev != self.dev:
+            p.text_encoder.to(self.text_dev)  # Gemma 3 12B stays on the host
+        elif p.text_encoder is not None:
+            runtime.place(p.text_encoder, self.dev)
+        if p.transformer is not None:
+            runtime.place(p.transformer, self.dev)
         for name in ("connectors", "vae", "audio_vae", "vocoder"):
             m = getattr(p, name, None)
             if m is not None:
                 m.to(self.dev)
+        runtime.report_memory("ltx loaded", {n: getattr(p, n, None) for n in ("text_encoder", "transformer", "connectors", "vae", "audio_vae", "vocoder")})
         if self.upsampler is not None:
             from diffusers.pipelines.ltx2 import LTX2LatentUpsamplePipeline
 
@@ -354,7 +358,12 @@ class LtxEngine(Engine):
         from diffusers.pipelines.ltx2.utils import DEFAULT_NEGATIVE_PROMPT
 
         neg = (job.negative_prompt or DEFAULT_NEGATIVE_PROMPT) if cfg else None
-        pe, pm, ne, nm = self.pipe.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, device=self.dev)
+        tdev = getattr(self, "text_dev", self.dev)
+        pe, pm, ne, nm = self.pipe.encode_prompt(job.prompt, negative_prompt=neg, do_classifier_free_guidance=cfg, device=tdev)
+        if tdev != self.dev:
+            pe, pm = pe.to(self.dev), pm.to(self.dev)
+            if cfg:
+                ne, nm = ne.to(self.dev), nm.to(self.dev)
         d = dict(prompt_embeds=pe, prompt_attention_mask=pm)
         if cfg:
             d.update(negative_prompt_embeds=ne, negative_prompt_attention_mask=nm)
