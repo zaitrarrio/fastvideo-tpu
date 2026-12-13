@@ -143,19 +143,33 @@ class Parallel:
         return Parallel(mode)
 
 
-def shard_blocks(model: torch.nn.Module, block_attr_names: tuple[str, ...] = ("blocks", "transformer_blocks")) -> torch.nn.Module:
-    """FSDP2 over every block list the model has, then the root. A no-op on one rank."""
+BLOCK_LISTS = ("blocks", "transformer_blocks", "single_transformer_blocks", "layers")
+
+
+def block_lists(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -> list[torch.nn.ModuleList]:
+    """Every `ModuleList` named like a block stack, at any depth (a DiT's
+    `transformer_blocks`, Qwen3-VL's `model.language_model.layers` and its
+    vision `blocks`), outermost first."""
+    return [m for n, m in model.named_modules() if isinstance(m, torch.nn.ModuleList) and n.rsplit(".", 1)[-1] in names]
+
+
+def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -> torch.nn.Module:
+    """FSDP2 over every block of every block stack, then the root. A no-op on
+    one rank. The model may still be on the host: `fully_shard` moves each
+    unit's states to the mesh's device as it shards them, so no chip ever
+    holds the whole model (a 66 GB H3 DiT on 32 GB v6e chips)."""
     if not init_distributed():
         return model
     from torch.distributed.device_mesh import init_device_mesh
     from torch.distributed.fsdp import fully_shard
 
     mesh = init_device_mesh(device().type, (world_size(),))
-    for name in block_attr_names:
-        blocks = getattr(model, name, None)
-        if isinstance(blocks, torch.nn.ModuleList):
-            for block in blocks:
+    done: set[int] = set()
+    for blocks in block_lists(model, names):
+        for block in blocks:
+            if id(block) not in done:
                 fully_shard(block, mesh=mesh, reshard_after_forward=True)
+                done.add(id(block))
     fully_shard(model, mesh=mesh, reshard_after_forward=True)
     return model
 
@@ -192,9 +206,9 @@ def place(model: torch.nn.Module, dev: torch.device, parallel: Parallel | None =
     so the modules diffusers keeps in f32 (`_keep_in_fp32_modules`: RoPE, time
     embedder, AdaLN tables, norms) stay in f32."""
     parallel = parallel or Parallel.from_env()
-    if parallel.mode == "none":
+    if parallel.mode == "none" or not init_distributed():
         return model.to(dev)
-    model = model.to(dev)
+    # Sharded from the host: never `model.to(dev)` first (see shard_blocks).
     if parallel.mode == "cp":
         enable_context_parallel(model)
     return shard_blocks(model)

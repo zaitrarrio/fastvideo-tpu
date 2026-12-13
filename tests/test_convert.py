@@ -63,3 +63,26 @@ def test_resolve_parts_fetches_configs_and_named_components_only(monkeypatch):
         assert fetched(f), f
     for f in ["text_encoder/model-00001-of-00023.safetensors", "Ref2VA/transformer/x.safetensors", "transformer_ref/y.safetensors"]:
         assert not fetched(f), f
+
+
+def test_block_lists_finds_nested_stacks():
+    import torch
+
+    from fvtpu import runtime
+
+    class Lm(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layers = torch.nn.ModuleList([torch.nn.Linear(2, 2) for _ in range(3)])
+
+    class Enc(torch.nn.Module):  # Qwen3-VL's shape: model.language_model.layers, model.visual.blocks
+        def __init__(self):
+            super().__init__()
+            self.model = torch.nn.Module()
+            self.model.language_model = Lm()
+            self.model.visual = torch.nn.Module()
+            self.model.visual.blocks = torch.nn.ModuleList([torch.nn.Linear(2, 2)])
+            self.heads = torch.nn.ModuleList([torch.nn.Linear(2, 2)])  # not a block stack
+
+    found = runtime.block_lists(Enc())
+    assert [len(b) for b in found] == [3, 1]
