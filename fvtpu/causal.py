@@ -124,6 +124,14 @@ def _attend(q, kk, vv, valid=None):
                                           attn_mask=mask).transpose(1, 2)
 
 
+def cache_for_update(cache: LayerCache, policy: Policy):
+    # The static inference path owns its buffers. Keep the functional form
+    # for autograd and for callers using the sliced reference path.
+    if policy.static and not torch.is_grad_enabled():
+        return cache.k, cache.v
+    return cache.k.clone(), cache.v.clone()
+
+
 def self_attn_window(attn, hs, cache: LayerCache, start_frame: int, grid, tr, pol: Policy):
     """LongLive / Self-Forcing cached self-attention + `_apply_cache_updates`
     (make_longlive_fixture.py:114-171)."""
@@ -142,13 +150,19 @@ def self_attn_window(attn, hs, cache: LayerCache, start_frame: int, grid, tr, po
     g = cache.sink
     eff = g + cache.pinned_len if (pol.v2 and has_pin and cache.pinned_start == g) else g
     is_recompute = (not pol.v2) and current_end <= cache.global_end and current_start > 0
-    temp_k, temp_v = cache.k.clone(), cache.v.clone()
+    temp_k, temp_v = cache_for_update(cache, pol)
     if current_end > cache.global_end and n + cache.local_end > cache.cap:
         ev = n + cache.local_end - cache.cap  # roll everything after the protected prefix
         rolled = cache.local_end - ev - eff
         if rolled > 0:
-            temp_k[:, eff:eff + rolled] = cache.k[:, eff + ev:eff + ev + rolled]
-            temp_v[:, eff:eff + rolled] = cache.v[:, eff + ev:eff + ev + rolled]
+            old_k = cache.k[:, eff + ev:eff + ev + rolled]
+            old_v = cache.v[:, eff + ev:eff + ev + rolled]
+            # An in-place shift can overlap its source, so stage only the
+            # surviving window on eviction.
+            if temp_k is cache.k:
+                old_k, old_v = old_k.clone(), old_v.clone()
+            temp_k[:, eff:eff + rolled] = old_k
+            temp_v[:, eff:eff + rolled] = old_v
         local_end = cache.local_end + current_end - cache.global_end - ev
         shift = ev if (has_pin and cache.pinned_start >= eff) else 0
     else:
@@ -197,7 +211,7 @@ def self_attn_memrope(attn, hs, cache: LayerCache, start_frame: int, grid, tr, p
     current_end = current_start + n
     g_end, l_end = cache.global_end, cache.local_end
     is_recompute = current_end <= g_end and current_start > 0
-    tk, tv = cache.k.clone(), cache.v.clone()
+    tk, tv = cache_for_update(cache, pol)
     if current_end > g_end and n + l_end > cap:
         evicted = n + l_end - cap
         long_, short_ = slice(sink, sink + fs), slice(sink + fs, sink + 2 * fs)

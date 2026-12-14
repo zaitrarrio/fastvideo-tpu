@@ -95,3 +95,29 @@ accepted only by the local CLI (`local_files`).
 
 Pointing the Studio Worker at a TPU host is a Studio-side change (a custom
 host URL + token), not made here.
+
+### Compilation cache and warmup
+
+For a serving VM, pass `--compile-cache gs://BUCKET/PREFIX` to `scripts/tpu/vm.py create`.
+The VM service account needs read and write access to that prefix. The launcher
+passes the root to TorchTPU before importing PyTorch.
+
+Use `--warm MODEL --warm-workloads jobs.json` to execute representative jobs
+before binding the HTTP port. `jobs.json` contains an array of job objects for
+that model, for example `[{"prompt":"A red fox in fresh snow","width":832,"height":480,"frames":81}]`.
+Warmup uses seed 0 if omitted and skips file output and publishing. Select
+workloads that match the shapes and workflows the VM will actually serve.
+
+`FVTPU_PARALLEL=cp` requires a model with a Diffusers context-parallel plan.
+`FVTPU_CP_DEGREE` defaults to 2 and must divide the world size. The remaining
+ranks form the FSDP axis, so check available HBM before increasing the Ulysses
+degree. Text encoders and connectors retain their weight-sharded placement.
+
+On supported DiTs, `FVTPU_PARALLEL=tp` uses Diffusers' declared projection plan
+with a TorchTPU topology-aware mesh. Start with a small supported H3 shape and
+verify peak memory and parity before using this mode for long clips. Early
+checkpoint conversion and adapter fusion still happen on the host.
+
+Use `FVTPU_XPROF_DIR` to capture warmup executions and
+`FVTPU_COMPILE_DYNAMIC=1` to compare adaptive shape compilation with the default
+static shape buckets. Run XProf separately from production latency measurements.

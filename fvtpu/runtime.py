@@ -17,6 +17,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import torch
 
@@ -84,7 +85,8 @@ def compile_module(module: torch.nn.Module, dev: torch.device, *, enabled: bool 
     if not enabled:
         return module
     backend = "tpu" if is_tpu(dev) else "eager"
-    module.forward = torch.compile(module.forward, backend=backend, dynamic=False)  # type: ignore[method-assign]
+    dynamic = None if is_tpu(dev) and os.environ.get("FVTPU_COMPILE_DYNAMIC") == "1" else False
+    module.forward = torch.compile(module.forward, backend=backend, dynamic=dynamic)  # type: ignore[method-assign]
     return module
 
 
@@ -129,18 +131,19 @@ class Parallel:
       model in the catalog in bf16).
     - `fsdp`: FSDP2 (`fully_shard`) per transformer block over all ranks; the
       weights of a 22-70 GB DiT spread over a v6e-8's 8 × 32 GB.
-    - `cp`: diffusers' context parallelism (Ulysses) on top of `fsdp` for
-      models that declare it: the video sequence is split over the ranks.
+    - `tp`: apply a Diffusers model's declared tensor-parallel projection plan.
+    - `cp`: split the video sequence over a Ulysses axis and shard weights
+      over an independent FSDP axis. Use FVTPU_CP_DEGREE to set its size.
     """
 
     mode: str = "none"
 
     @staticmethod
-    def from_env() -> "Parallel":
+    def from_env(*, context: bool = True) -> "Parallel":
         mode = os.environ.get("FVTPU_PARALLEL", "fsdp" if world_size() > 1 else "none")
-        if mode not in {"none", "fsdp", "cp"}:
-            raise ValueError(f"FVTPU_PARALLEL={mode}: expected none, fsdp or cp")
-        return Parallel(mode)
+        if mode not in {"none", "fsdp", "cp", "tp"}:
+            raise ValueError(f"FVTPU_PARALLEL={mode}: expected none, fsdp, cp or tp")
+        return Parallel("fsdp" if mode in {"cp", "tp"} and not context else mode)
 
 
 BLOCK_LISTS = ("blocks", "transformer_blocks", "single_transformer_blocks", "layers")
@@ -174,17 +177,30 @@ def _odd_dtype_modules(block: torch.nn.Module) -> list[torch.nn.Module]:
     return out
 
 
-def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS) -> torch.nn.Module:
+@functools.cache
+def inference_mesh(shape: tuple[int, ...], names: tuple[str, ...]):
+    from torch.distributed.device_mesh import DeviceMesh, init_device_mesh
+
+    dev = device()
+    if is_tpu(dev):
+        from torch.tpu.distributed import topology_aware_mesh
+
+        ranks = topology_aware_mesh(mesh_shape=shape)
+        return DeviceMesh("tpu", ranks, mesh_dim_names=names, preserve_rank_order=True)
+    return init_device_mesh(dev.type, shape, mesh_dim_names=names)
+
+
+def shard_blocks(model: torch.nn.Module, names: tuple[str, ...] = BLOCK_LISTS, *, mesh=None) -> torch.nn.Module:
     """FSDP2 over every block of every block stack, then the root. A no-op on
     one rank. The model may still be on the host: `fully_shard` moves each
     unit's states to the mesh's device as it shards them, so no chip ever
     holds the whole model (a 66 GB H3 DiT on 32 GB v6e chips)."""
     if not init_distributed():
         return model
-    from torch.distributed.device_mesh import init_device_mesh
     from torch.distributed.fsdp import fully_shard
 
-    mesh = init_device_mesh(device().type, (world_size(),))
+    if mesh is None:
+        mesh = inference_mesh((world_size(),), ("fsdp",))
     inside: set[int] = set()
     for blocks in block_lists(model, names):
         for block in blocks:
@@ -321,14 +337,28 @@ def report_memory(tag: str, modules: dict) -> None:
     log.info("%s on chip: %s%s", tag, ", ".join(parts), total)
 
 
-def enable_context_parallel(model: torch.nn.Module) -> bool:
-    """diffusers' Ulysses context parallelism, when the model supports it."""
-    if not init_distributed() or not hasattr(model, "enable_parallelism"):
-        return False
+def context_parallel_degree(size: int) -> int:
+    degree = int(os.environ.get("FVTPU_CP_DEGREE", "2"))
+    if degree < 2 or size % degree:
+        raise ValueError(f"FVTPU_CP_DEGREE ({degree}) must be a divisor of WORLD_SIZE ({size}) and at least 2")
+    return degree
+
+
+def place_context_parallel(model: torch.nn.Module, dev: torch.device) -> torch.nn.Module:
+    """Shard model weights and sequence on independent TPU mesh axes."""
+    if not hasattr(model, "enable_parallelism") or not getattr(model, "_cp_plan", None):
+        raise ValueError(f"{type(model).__name__} has no context parallelism plan")
+    degree = context_parallel_degree(world_size())
+    init_distributed()
     from diffusers import ContextParallelConfig
 
-    model.enable_parallelism(config=ContextParallelConfig(ulysses_degree=world_size()))
-    return True
+    fsdp_size = world_size() // degree
+    mesh = inference_mesh((fsdp_size, 1, degree), ("fsdp", "ring", "ulysses"))
+    model.enable_parallelism(config=ContextParallelConfig(ulysses_degree=degree, mesh=mesh["ring", "ulysses"]))
+    log.info("context parallel placement for %s: FSDP=%d, Ulysses=%d", type(model).__name__, fsdp_size, degree)
+    if fsdp_size == 1:
+        return model.to(dev)
+    return shard_blocks(model, mesh=mesh["fsdp"])
 
 
 def text_device(dev: torch.device, default: str | None = None) -> torch.device:
@@ -348,16 +378,26 @@ def vae_tiling(vae, dev: torch.device) -> None:
         vae.enable_tiling()
 
 
-def place(model: torch.nn.Module, dev: torch.device, parallel: Parallel | None = None) -> torch.nn.Module:
+def place(model: torch.nn.Module, dev: torch.device, parallel: Parallel | None = None, *, context: bool = True) -> torch.nn.Module:
     """Move (and shard) a model loaded with `torch_dtype=`: no dtype cast here,
     so the modules diffusers keeps in f32 (`_keep_in_fp32_modules`: RoPE, time
     embedder, AdaLN tables, norms) stay in f32."""
-    parallel = parallel or Parallel.from_env()
+    parallel = parallel or Parallel.from_env(context=context)
+    if parallel.mode == "cp":
+        return place_context_parallel(model, dev)
+    if parallel.mode == "tp":
+        if not is_tpu(dev) or world_size() <= 1 or not getattr(model, "_tp_plan", None):
+            raise ValueError(f"tensor parallelism needs multiple TPU ranks and a plan ({type(model).__name__})")
+        init_distributed()
+        from diffusers import TensorParallelConfig
+
+        mesh = inference_mesh((world_size(),), ("tp",))
+        model.enable_parallelism(config=TensorParallelConfig(mesh=mesh))
+        log.info("tensor parallel placement for %s: TP=%d", type(model).__name__, world_size())
+        return model.to(dev)
     if parallel.mode == "none" or not init_distributed():
         return model.to(dev)
     # Sharded from the host: never `model.to(dev)` first (see shard_blocks).
-    if parallel.mode == "cp":
-        enable_context_parallel(model)
     return shard_blocks(model)
 
 
@@ -384,6 +424,22 @@ class Timer:
 
     def step(self, seconds: float) -> None:
         self.steps.append(round(seconds, 3))
+
+
+def warmup_profiler(dev: torch.device):
+    """Capture requested startup workloads, with independent traces per rank."""
+    output = os.environ.get("FVTPU_XPROF_DIR")
+    if not output or not is_tpu(dev):
+        return contextlib.nullcontext()
+    from torch.tpu.profiler import TpuProfilerConfig
+
+    run_dir = Path(output) / f"rank-{rank()}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    return torch.profiler.profile(
+        activities=[torch.profiler.ProfilerActivity.CPU, torch.profiler.ProfilerActivity.TPU],
+        experimental_config=TpuProfilerConfig(run_dir=run_dir),
+        on_trace_ready=torch.profiler.tensorboard_trace_handler(str(run_dir)),
+    )
 
 
 def generator(seed: int) -> torch.Generator:

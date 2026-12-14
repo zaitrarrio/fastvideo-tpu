@@ -58,8 +58,23 @@ class Worker:
                 return self.info()
             if op == "warm":
                 model = self.catalog.model(str(inp.get("model", "")))
-                self._engine_for(model.id, Progress(model.engine, model.id, emit))
-                return {"ok": True, "model": model.id, "resident": True}
+                progress = Progress(model.engine, model.id, emit)
+                workloads = inp.get("workloads", [])
+                if not isinstance(workloads, list) or any(not isinstance(item, dict) for item in workloads):
+                    raise JobError("warm workloads must be a list of job objects")
+                jobs = [
+                    self.catalog.validate({**item, "model": model.id, "seed": item.get("seed", 0)},
+                                          local_files=self.local_files)
+                    for item in workloads
+                ]
+                engine = self._engine_for(model.id, progress)
+                if jobs:
+                    dev = runtime.device()
+                    with torch.no_grad(), runtime.warmup_profiler(dev):
+                        for job in jobs:
+                            engine.generate(job, progress)
+                        runtime.sync(dev)
+                return {"ok": True, "model": model.id, "resident": True, "warmed": len(jobs)}
             if op == "generate":
                 return self.generate(self.catalog.validate(inp, local_files=self.local_files), job_id, emit)
             raise JobError(f"unknown op {op!r} (generate, info, warm)")

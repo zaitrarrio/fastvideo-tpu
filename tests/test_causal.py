@@ -46,10 +46,13 @@ def test_self_forcing_ring(static):
     ctx = d["input.context"][None]
     caches = [LayerCache(3, 1, 24, 2, 12, torch.float32, "cpu") for _ in tr.blocks]
     pol = Policy(static=static)
+    original_buffers = [(cache.k, cache.v) for cache in caches]
     for blk in range(4):
         for i, t in enumerate([757.0, 500.0, 0.0]):
             v = causal_forward(tr, d[f"input.x.{blk}.{i}"][None], [t], ctx, caches, blk, pol)
             assert (v[0] - d[f"expected.v.{blk}.{i}"]).abs().max().item() < TOL
+    if static:
+        assert all(cache.k is k and cache.v is v for cache, (k, v) in zip(caches, original_buffers))
 
 
 @pytest.mark.parametrize("static", [False, True])

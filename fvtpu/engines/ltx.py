@@ -361,14 +361,14 @@ class LtxEngine(Engine):
             elif mode == "stream":
                 runtime.stream_blocks(p.text_encoder, self.dev)
             else:
-                runtime.place(p.text_encoder, self.dev)
+                runtime.place(p.text_encoder, self.dev, context=False)
                 runtime.sync_after_blocks(p.text_encoder, self.dev)
         # The connectors are 6.3 GB in bf16: sharded like the DiT, not copied
         # onto every chip.
         for name in ("transformer", "connectors"):
             m = getattr(p, name, None)
             if m is not None:
-                runtime.place(m, self.dev)
+                runtime.place(m, self.dev, context=name == "transformer")
         for name in ("vae", "audio_vae", "vocoder"):
             m = getattr(p, name, None)
             if m is not None:
@@ -477,7 +477,7 @@ class LtxEngine(Engine):
         from ..tae import decode_video
 
         rgb = decode_video(self.tae, z.transpose(1, 2).to(self.dtype))
-        return to_uint8_frames(rgb[0].float().cpu())
+        return to_uint8_frames(rgb[0])
 
     def _decode_audio(self, a4: torch.Tensor) -> np.ndarray:
         p = self.pipe

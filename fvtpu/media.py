@@ -113,7 +113,10 @@ def to_uint8_frames(video) -> np.ndarray:
         import torch
 
         if isinstance(video, torch.Tensor):
-            v = video.detach().float().cpu()
+            v = video.detach().float()
+            if v.device.type == "tpu":
+                v = (v.clamp(0, 1) * 255.0 + 0.5).to(torch.uint8)
+            v = v.cpu()
             if v.ndim == 5:
                 v = v[0]
             if v.shape[0] == 3 and v.shape[1] != 3:  # [C, T, H, W]

@@ -187,7 +187,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--out", default=os.environ.get("FVTPU_OUT", "out"))
     ap.add_argument("--warm", default=None, help="model id to load before accepting jobs")
+    ap.add_argument("--warm-workloads", default=os.environ.get("FVTPU_WARM_WORKLOADS"),
+                    help="JSON array of representative jobs to execute before serving")
     a = ap.parse_args(argv)
+    if a.warm_workloads and not a.warm:
+        ap.error("--warm-workloads requires --warm")
+    try:
+        workloads = json.loads(a.warm_workloads) if a.warm_workloads else []
+    except ValueError as e:
+        ap.error(f"invalid --warm-workloads: {e}")
     token = os.environ.get("FVTPU_TOKEN", "")
     if len(token) < 24:
         raise SystemExit("FVTPU_TOKEN must be set (at least 24 characters)")
@@ -202,7 +210,10 @@ def main(argv: list[str] | None = None) -> int:
         worker.follow()
         return 0
     if a.warm:
-        print(json.dumps(worker.handle({"op": "warm", "model": a.warm})), flush=True)
+        result = worker.handle({"op": "warm", "model": a.warm, "workloads": workloads})
+        if "error" in result:
+            raise SystemExit(f"startup warmup failed: {result['error']}")
+        log.info("model %s resident, warmed %d workloads", a.warm, result["warmed"])
     jobs = Jobs(worker, out_root)
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(jobs, token))
     log.info("serving on %s:%d", a.host, a.port)

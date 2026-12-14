@@ -228,7 +228,7 @@ class WanEngine(Engine):
             z = x.float() * std + mean
             video = dec.decode(z.to(dec.dtype), return_dict=False)[0]
             video = (video.float().clamp(-1, 1) + 1) / 2
-        frames = to_uint8_frames(video.cpu())[: job.frames]
+        frames = to_uint8_frames(video)[: job.frames]
         timings = {k: round(v, 3) for k, v in timer.spans.items()}
         timings["steps_s"] = timer.steps
         return Result(Clip(frames, job.model.fps), timings, self.command(job))

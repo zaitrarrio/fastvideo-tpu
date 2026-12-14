@@ -232,7 +232,7 @@ class CausalEngine(Engine):
             z = (x * std + mean).to(self.dev, dec.dtype)
             video = dec.decode(z, return_dict=False)[0]
             video = (video.float().clamp(-1, 1) + 1) / 2
-        frames = to_uint8_frames(video.cpu())[: job.frames]
+        frames = to_uint8_frames(video)[: job.frames]
         timings = {k: round(v, 3) for k, v in timer.spans.items()}
         timings["blocks_s"] = timer.steps
         return Result(Clip(frames, job.model.fps), timings, self.command(job))

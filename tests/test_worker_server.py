@@ -71,3 +71,40 @@ def test_server_run_status_files(fake_catalog, tmp_path):
         assert _req(port, "GET", "/files/../etc/passwd")[0] == 404
     finally:
         srv.shutdown()
+
+
+def test_warm_workloads_execute_without_publishing(fake_catalog, tmp_path, monkeypatch):
+    from conftest import FakeEngine
+
+    seen = []
+    generate = FakeEngine.generate
+
+    def capture(self, job, progress):
+        seen.append((job.frames, job.seed))
+        return generate(self, job, progress)
+
+    monkeypatch.setattr(FakeEngine, "generate", capture)
+    worker = Worker(fake_catalog, out_root=tmp_path)
+    warm = {"op": "warm", "model": "fake-a"}
+    assert worker.handle(warm)["warmed"] == 0
+    out = worker.handle({**warm, "workloads": [
+        {"prompt": "a fox", "frames": 5},
+        {"prompt": "a bird", "frames": 9, "seed": 42},
+    ]})
+    assert out["warmed"] == 2
+    assert seen == [(5, 0), (9, 42)]
+    assert not list(tmp_path.iterdir())
+
+    out = worker.handle({**warm, "workloads": [{"prompt": "a fox", "frames": 10}]})
+    assert out["where"] == "validate"
+    assert len(seen) == 2
+
+
+def test_context_parallel_degree(monkeypatch):
+    from fvtpu import runtime
+
+    monkeypatch.setenv("FVTPU_CP_DEGREE", "2")
+    assert runtime.context_parallel_degree(8) == 2
+    monkeypatch.setenv("FVTPU_CP_DEGREE", "3")
+    with pytest.raises(ValueError, match="divisor of WORLD_SIZE"):
+        runtime.context_parallel_degree(8)

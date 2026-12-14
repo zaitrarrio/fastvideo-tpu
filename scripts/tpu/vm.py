@@ -84,6 +84,13 @@ def create(a: argparse.Namespace) -> None:
                      "fvtpu-node": name, "fvtpu-zone": a.zone},
         "schedulingConfig": {"spot": True} if a.spot else {},
     }
+    if a.compile_cache:
+        body["metadata"]["fvtpu-compile-cache"] = a.compile_cache
+    if a.warm_workloads:
+        workloads = json.loads(Path(a.warm_workloads).read_text())
+        if not a.warm or not isinstance(workloads, list) or any(not isinstance(item, dict) for item in workloads):
+            raise SystemExit("--warm-workloads requires --warm and a JSON array of job objects")
+        body["metadata"]["fvtpu-warm-workloads"] = json.dumps(workloads)
     if a.mirror:
         # Hub trees mirrored into GCS (scripts/tpu/mirror.py): round.sh copies them in, FVTPU_WEIGHTS reads them.
         body["metadata"]["fvtpu-mirrors"] = " ".join(a.mirror)
@@ -146,6 +153,8 @@ def main() -> int:
             p.add_argument("--hours", type=float, default=2.0)
             p.add_argument("--ref", default="main", help="git ref of fastvideo-tpu to install")
             p.add_argument("--warm", help="model id to load at boot")
+            p.add_argument("--compile-cache", help="TorchTPU persistent cache root (gs://bucket/prefix)")
+            p.add_argument("--warm-workloads", help="JSON file of jobs to execute before serving")
             p.add_argument("--disk-gb", type=int, default=0)
             p.add_argument("--script", default="startup.sh", choices=["startup.sh", "round.sh"], help="serve, or run a test round")
             p.add_argument("--run", help="round.sh: gs:// folder for logs, timings and clips")

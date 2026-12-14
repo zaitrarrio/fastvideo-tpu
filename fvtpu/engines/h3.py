@@ -612,7 +612,7 @@ class H3Engine(Engine):
         for name in ("transformer", "transformer_ref", "text_encoder"):
             m = getattr(pipe, name, None)
             if m is not None and not getattr(m, "_fvtpu_placed", False):
-                runtime.place(m, self.dev)
+                runtime.place(m, self.dev, context=name != "text_encoder")
                 m._fvtpu_placed = True
                 if name != "text_encoder":
                     runtime.compile_module(m, self.dev)
